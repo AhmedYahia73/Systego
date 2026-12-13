@@ -477,7 +477,7 @@ export async function generateProductImportTemplate(): Promise<Buffer> {
     const prodLetter = colIndexToLetter(prodColIdx);
     const lookupLetter = colIndexToLetter(lookupColIdx + 1);
     const formula = `=Lookups!$${lookupLetter}$2:$${lookupLetter}$${itemCount + 1}`;
-    productsSheet.dataValidations.add(`${prodLetter}2:${prodLetter}${MAX_ROWS_PER_SHEET + 1}`, {
+    (productsSheet as any).dataValidations.add(`${prodLetter}2:${prodLetter}${MAX_ROWS_PER_SHEET + 1}`, {
       type: "list",
       allowBlank: true,
       formulae: [formula],
@@ -506,7 +506,7 @@ export async function generateProductImportTemplate(): Promise<Buffer> {
     const prodColIdx = productColumns.findIndex((c) => c.key === key) + 1;
     if (prodColIdx > 0) {
       const letter = colIndexToLetter(prodColIdx);
-      productsSheet.dataValidations.add(`${letter}2:${letter}${MAX_ROWS_PER_SHEET + 1}`, {
+      (productsSheet as any).dataValidations.add(`${letter}2:${letter}${MAX_ROWS_PER_SHEET + 1}`, {
         type: "list",
         allowBlank: true,
         formulae: ['"yes,no"'],
