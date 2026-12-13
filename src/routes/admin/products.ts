@@ -13,6 +13,7 @@ import {
   getProductByCode,
   modelsforselect,
   importProductsFromExcel,
+  downloadProductImportTemplate,
   getLowStockProducts,
   deletemanyproducts
 } from "../../controller/admin/products";
@@ -25,6 +26,11 @@ import { uploadExcelFile } from "../../utils/uploadFile";
 
 const route = Router();
 // ✅ Static routes أولاً
+route.get(
+  "/import/template",
+  authorizePermissions("product", "View"),
+  catchAsync(downloadProductImportTemplate)
+);
 route.post(
   "/import",
   authorizePermissions("product", "Add"),
