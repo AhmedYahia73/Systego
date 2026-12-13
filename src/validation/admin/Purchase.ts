@@ -4,14 +4,19 @@ export const optionSchema = Joi.string(); // مجرد ObjectId
 
 export const createPurchaseItemOptionSchema = Joi.object({
   product_price_id: Joi.string().optional(),
-  option_id: Joi.string().required(),
-  quantity: Joi.number().optional()
+  option_id: Joi.string().optional(),
+  quantity: Joi.number().optional(),
+  unit_cost: Joi.number().optional(),
+  unit_cost_after_discount: Joi.number().optional(),
 });
 
 
 export const createPurchaseItemVariationSchema = Joi.object({
   product_price_id: Joi.string().optional(),
+  option_id: Joi.string().optional(),
   quantity: Joi.number().required(),
+  unit_cost: Joi.number().optional(),
+  unit_cost_after_discount: Joi.number().optional(),
   options: Joi.array().items(Joi.object({
     option_id: Joi.string().required()
   })).optional(),
@@ -75,7 +80,11 @@ export const createPurchaseSchema = Joi.object({
 // ___________________ Update _________________________
 
 export const updatePurchaseItemOptionSchema = Joi.object({
+  product_price_id: Joi.string().optional(),
   option_id: Joi.string().optional(),
+  quantity: Joi.number().optional(),
+  unit_cost: Joi.number().optional(),
+  unit_cost_after_discount: Joi.number().optional(),
 });
 
 export const updatePurchaseItemSchema = Joi.object({
@@ -83,14 +92,20 @@ export const updatePurchaseItemSchema = Joi.object({
   _id: Joi.string().optional(),
   category_id: Joi.string().optional(),
   expiry_date: Joi.date().optional(),
+  date_of_expiery: Joi.date().optional(),
   product_code: Joi.string().optional(),
   product_id: Joi.string().optional(),
+  product_price_id: Joi.string().optional(),
+  patch_number: Joi.string().optional(),
   quantity: Joi.number().optional(),
   unit_cost: Joi.number().optional(),
   discount: Joi.number().optional(),
+  discount_share: Joi.number().optional(),
+  unit_cost_after_discount: Joi.number().optional(),
   tax: Joi.number().optional(),
   subtotal: Joi.number().optional(),
   options: Joi.array().items(updatePurchaseItemOptionSchema).optional(),
+  variations: Joi.array().items(createPurchaseItemVariationSchema).optional(),
 });
 export const updatePurchaseSchema = Joi.object({
   date: Joi.string().allow("").optional(),
@@ -99,9 +114,17 @@ export const updatePurchaseSchema = Joi.object({
   receipt_img: Joi.string().allow("").optional(),
   currency_id: Joi.string().allow("").optional(),
   tax_id: Joi.string().allow("").optional(),
+  payment_status: Joi.string().valid("partial", "full", "later").optional(),
   exchange_rate: Joi.number().optional(),
+  total: Joi.number().optional(),
+  shipping_cost: Joi.number().optional(),
   shiping_cost: Joi.number().optional(),
+  grand_total: Joi.number().optional(),
   discount: Joi.number().optional(),
+  note: Joi.string().allow("").optional(),
   purchase_items: Joi.array().items(updatePurchaseItemSchema).optional(),
+  purchase_materials: Joi.array().optional(),
+  financials: Joi.array().items(createFinancialSchema).optional(),
+  purchase_due_payment: Joi.array().items(createPurchaseDuePaymentSchema).optional(),
   installments: Joi.array().optional(),
 });

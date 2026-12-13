@@ -150,7 +150,9 @@ export const getPurchaseById = async (req: Request, res: Response) => {
           .filter(Boolean)
           .join(" - "); // "sm - Red"
       }
-      delete productPrice.productpriceoptions;
+      if (productPrice) {
+        delete productPrice.productpriceoptions;
+      }
       return opt;
     });
     return item;
@@ -513,6 +515,316 @@ export const payInstallment = async (req: Request, res: Response) => {
   });
 };
 
+interface ResolvedPurchaseVariation {
+  product_price_id: any;
+  option_id: any;
+  quantity: number;
+  unit_cost: number;
+  costTotal: number;
+}
+
+interface ResolvedPurchaseItem {
+  product: any;
+  product_id: any;
+  category_id: any;
+  totalQuantity: number;
+  hasVariations: boolean;
+  variations: ResolvedPurchaseVariation[];
+  itemCostTotal: number;
+  raw: any;
+}
+
+async function resolveProductPriceIdFromOptions(
+  productId: any,
+  optionIds: any[]
+): Promise<any | null> {
+  const cleanOptionIds = optionIds
+    .filter(Boolean)
+    .map((id) => id.toString());
+  if (cleanOptionIds.length === 0) return null;
+
+  const productPrices = await ProductPriceModel.find({ productId })
+    .select("_id")
+    .lean();
+  if (productPrices.length === 0) return null;
+
+  const priceIds = productPrices.map((pp: any) => pp._id);
+  const priceOptions = await ProductPriceOptionModel.find({
+    product_price_id: { $in: priceIds },
+  }).lean();
+
+  const optionsByPriceId = new Map<string, string[]>();
+  for (const po of priceOptions as any[]) {
+    const key = po.product_price_id.toString();
+    const list = optionsByPriceId.get(key) || [];
+    list.push(po.option_id.toString());
+    optionsByPriceId.set(key, list);
+  }
+
+  for (const [priceId, mappedOptions] of optionsByPriceId.entries()) {
+    if (
+      cleanOptionIds.every((id) => mappedOptions.includes(id)) &&
+      mappedOptions.length === cleanOptionIds.length
+    ) {
+      return priceId;
+    }
+  }
+
+  for (const [priceId, mappedOptions] of optionsByPriceId.entries()) {
+    if (cleanOptionIds.every((id) => mappedOptions.includes(id))) {
+      return priceId;
+    }
+  }
+
+  return null;
+}
+
+async function resolvePurchaseItem(p: any): Promise<ResolvedPurchaseItem> {
+  let category_id = p.category_id;
+  let product_id = p.product_id;
+  let matchedProductPriceId: any = p.product_price_id || null;
+
+  if (p.product_code) {
+    const product_price = await ProductPriceModel.findOne({
+      code: p.product_code,
+    }).populate("productId");
+    if (product_price) {
+      const productDoc: any = product_price.productId;
+      product_id = productDoc?._id || product_id;
+      category_id = productDoc?.categoryId || category_id;
+      if (!matchedProductPriceId) {
+        matchedProductPriceId = product_price._id;
+      }
+    }
+  }
+
+  const product = await ProductModel.findById(product_id);
+  if (!product) throw new NotFound(`Product not found: ${product_id}`);
+
+  // Keep the category used for the PurchaseItem record and the category
+  // actually incremented in sync.
+  if (!category_id) category_id = (product as any).categoryId;
+
+  if ((product as any).exp_ability) {
+    const expiryDateValue = p.expiry_date || p.date_of_expiery;
+    if (!expiryDateValue) {
+      throw new BadRequest(
+        `Expiry date is required for product: ${(product as any).name}`
+      );
+    }
+    const expiryDate = new Date(expiryDateValue);
+    const today = new Date();
+    expiryDate.setHours(0, 0, 0, 0);
+    today.setHours(0, 0, 0, 0);
+    if (expiryDate < today) {
+      throw new BadRequest(
+        `Expiry date cannot be in the past for product: ${
+          (product as any).name
+        }`
+      );
+    }
+  }
+
+  // Support `variations` array, `options` array, or direct `product_price_id` / variant `product_code`
+  let rawVariations: any[] = [];
+  if (Array.isArray(p.variations) && p.variations.length > 0) {
+    rawVariations = p.variations;
+  } else if (Array.isArray(p.options) && p.options.length > 0) {
+    rawVariations = p.options.map((opt: any) => ({
+      ...opt,
+      quantity: opt.quantity ?? p.quantity,
+      unit_cost: opt.unit_cost ?? p.unit_cost,
+      unit_cost_after_discount:
+        opt.unit_cost_after_discount ?? p.unit_cost_after_discount,
+    }));
+  } else if (matchedProductPriceId) {
+    rawVariations = [
+      {
+        product_price_id: matchedProductPriceId,
+        option_id: p.option_id,
+        quantity: p.quantity,
+        unit_cost: p.unit_cost,
+        unit_cost_after_discount: p.unit_cost_after_discount,
+      },
+    ];
+  }
+
+  const hasVariations = rawVariations.length > 0;
+  let totalQuantity = Number(p.quantity) || 0;
+  let itemCostTotal = 0;
+  const variations: ResolvedPurchaseVariation[] = [];
+
+  if (hasVariations) {
+    totalQuantity = 0;
+    for (const v of rawVariations) {
+      let productPriceId = v.product_price_id;
+      const optionIds = Array.isArray(v.options)
+        ? v.options.map((o: any) => o.option_id).filter(Boolean)
+        : v.option_id
+          ? [v.option_id]
+          : [];
+
+      if (!productPriceId && optionIds.length > 0) {
+        productPriceId = await resolveProductPriceIdFromOptions(
+          product_id,
+          optionIds
+        );
+      }
+
+      if (!productPriceId) {
+        throw new BadRequest("product_price_id is required for variations");
+      }
+
+      const unitCostRaw = v.unit_cost ?? p.unit_cost;
+      if (unitCostRaw === undefined || unitCostRaw === null) {
+        throw new BadRequest("unit_cost is required for each variation");
+      }
+
+      const productPrice = await ProductPriceModel.findById(productPriceId);
+      if (!productPrice) {
+        throw new NotFound(`ProductPrice not found: ${productPriceId}`);
+      }
+
+      const qty = Number(v.quantity) || 0;
+      const effectiveUnitCost =
+        Number(
+          v.unit_cost_after_discount ??
+            v.unit_cost ??
+            p.unit_cost_after_discount ??
+            p.unit_cost
+        ) || 0;
+      const costTotal = qty * effectiveUnitCost;
+      totalQuantity += qty;
+
+      // NOTE: not added to itemCostTotal — cost for variation products
+      // lives per-variant on ProductPriceModel, not blended into the
+      // parent Product's cost.
+      variations.push({
+        product_price_id: productPriceId,
+        option_id: v.option_id ?? optionIds[0],
+        quantity: qty,
+        unit_cost: Number(unitCostRaw) || 0,
+        costTotal,
+      });
+    }
+  } else {
+    const unitCost = Number(p.unit_cost_after_discount ?? p.unit_cost) || 0;
+    itemCostTotal = totalQuantity * unitCost;
+  }
+
+  return {
+    product,
+    product_id,
+    category_id,
+    totalQuantity,
+    hasVariations,
+    variations,
+    itemCostTotal,
+    raw: p,
+  };
+}
+
+async function applyPurchaseItemAndStock(
+  resolved: ResolvedPurchaseItem,
+  purchaseId: any,
+  warehouseId: any,
+  fallbackDate: any
+) {
+  const {
+    product,
+    product_id,
+    category_id,
+    totalQuantity,
+    hasVariations,
+    variations,
+    itemCostTotal,
+    raw: p,
+  } = resolved;
+
+  const purchaseItem = await PurchaseItemModel.create({
+    date: p.date || fallbackDate,
+    warehouse_id: warehouseId,
+    purchase_id: purchaseId,
+    category_id,
+    product_id,
+    product_price_id:
+      hasVariations && variations.length === 1
+        ? variations[0].product_price_id
+        : p.product_price_id,
+    patch_number: p.patch_number,
+    quantity: totalQuantity,
+    unit_cost: p.unit_cost ?? variations[0]?.unit_cost ?? 0,
+    subtotal: p.subtotal ?? 0,
+    discount_share: p.discount_share || 0,
+    unit_cost_after_discount:
+      p.unit_cost_after_discount || p.unit_cost || variations[0]?.unit_cost || 0,
+    tax: p.tax || 0,
+    item_type: "product",
+    date_of_expiery: (product as any).exp_ability
+      ? p.expiry_date || p.date_of_expiery
+      : undefined,
+  });
+
+  if (hasVariations) {
+    for (const v of variations) {
+      // Variant-level total stock + running weighted-average cost — atomic.
+      await ProductPriceModel.findByIdAndUpdate(
+        v.product_price_id,
+        buildAvgCostUpdatePipeline(v.quantity, v.costTotal)
+      );
+
+      await PurchaseItemOptionModel.create({
+        purchase_item_id: purchaseItem._id,
+        product_price_id: v.product_price_id,
+        option_id: v.option_id,
+        quantity: v.quantity,
+      });
+
+      // Per-variant, per-warehouse stock — atomic upsert.
+      await Product_WarehouseModel.findOneAndUpdate(
+        {
+          productId: product_id,
+          productPriceId: v.product_price_id,
+          warehouseId,
+        },
+        { $inc: { quantity: v.quantity } },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+    }
+
+    // Product-level total stock only — cost stays on ProductPriceModel per variant.
+    await ProductModel.findByIdAndUpdate(product_id, {
+      $inc: { quantity: totalQuantity },
+    });
+  } else {
+    await Product_WarehouseModel.findOneAndUpdate(
+      {
+        productId: product_id,
+        productPriceId: null,
+        warehouseId,
+      },
+      { $inc: { quantity: totalQuantity } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    // Product-level total stock + running weighted-average cost — atomic.
+    await ProductModel.findByIdAndUpdate(
+      product_id,
+      buildAvgCostUpdatePipeline(totalQuantity, itemCostTotal)
+    );
+  }
+
+  if (category_id) {
+    await CategoryModel.findByIdAndUpdate(category_id, {
+      $inc: { product_quantity: totalQuantity },
+    });
+  }
+
+  await WarehouseModel.findByIdAndUpdate(warehouseId, {
+    $inc: { stock_Quantity: totalQuantity },
+  });
+}
+
 function buildAvgCostUpdatePipeline(newQty: number, newCostTotal: number) {
   const fallbackUnitCost = newQty > 0 ? newCostTotal / newQty : 0;
   return [
@@ -695,6 +1007,12 @@ export const createPurchase = async (req: Request, res: Response) => {
     }
   }
 
+  // ========== Resolve + validate ALL items BEFORE creating Purchase ==========
+  const resolvedItems: ResolvedPurchaseItem[] = [];
+  for (const p of purchase_items) {
+    resolvedItems.push(await resolvePurchaseItem(p));
+  }
+
   // ========== Save Image ==========
   let imageUrl = receipt_img;
   if (receipt_img && receipt_img.startsWith("data:")) {
@@ -723,180 +1041,21 @@ export const createPurchase = async (req: Request, res: Response) => {
   });
 
   // ========== Process Products ==========
-  for (const p of purchase_items) {
-    let product_code = p.product_code;
-    let category_id = p.category_id;
-    let product_id = p.product_id;
-
-    if (product_code) {
-      const product_price = await ProductPriceModel.findOne({
-        code: product_code,
-      }).populate("productId");
-      if (product_price) {
-        const productDoc: any = product_price.productId;
-        product_id = productDoc?._id;
-        category_id = productDoc?.categoryId;
-      }
-    }
-
-    const product = await ProductModel.findById(product_id);
-    if (!product) throw new NotFound(`Product not found: ${product_id}`);
-
-    if ((product as any).exp_ability) {
-      const expiryDateValue = p.expiry_date || p.date_of_expiery;
-      if (!expiryDateValue) {
-        throw new BadRequest(
-          `Expiry date is required for product: ${(product as any).name}`
-        );
-      }
-      const expiryDate = new Date(expiryDateValue);
-      const today = new Date();
-      expiryDate.setHours(0, 0, 0, 0);
-      today.setHours(0, 0, 0, 0);
-      if (expiryDate < today) {
-        throw new BadRequest(
-          `Expiry date cannot be in the past for product: ${
-            (product as any).name
-          }`
-        );
-      }
-    }
-
-    let totalQuantity = Number(p.quantity) || 0;
-    const hasVariations =
-      p.variations && Array.isArray(p.variations) && p.variations.length > 0;
-
-    if (hasVariations) {
-      totalQuantity = p.variations.reduce(
-        (sum: number, v: any) => sum + (Number(v.quantity) || 0),
-        0
-      );
-    }
-
+  for (const resolved of resolvedItems) {
     // Track whether this is the warehouse's first time carrying this product
     // (used to bump WarehouseModel.number_of_products), done atomically.
     const existingPurchaseItem = await PurchaseItemModel.findOne({
       warehouse_id,
-      product_id,
+      product_id: resolved.product_id,
     });
 
-    const purchaseItem = await PurchaseItemModel.create({
-      date: p.date || date,
-      warehouse_id,
-      purchase_id: purchase._id,
-      category_id,
-      product_id,
-      patch_number: p.patch_number,
-      quantity: totalQuantity,
-      unit_cost: p.unit_cost,
-      subtotal: p.subtotal,
-      discount_share: p.discount_share || 0,
-      unit_cost_after_discount: p.unit_cost_after_discount || p.unit_cost,
-      tax: p.tax || 0,
-      item_type: "product",
-      date_of_expiery: (product as any).exp_ability
-        ? p.expiry_date || p.date_of_expiery
-        : undefined,
-    });
+    await applyPurchaseItemAndStock(resolved, purchase._id, warehouse_id, date);
 
     if (!existingPurchaseItem) {
       await WarehouseModel.findByIdAndUpdate(warehouse_id, {
         $inc: { number_of_products: 1 },
       });
     }
-
-    if (hasVariations) {
-      // ---- Variation product: user enters cost PER VARIANT ----
-      // Cost lives on ProductPriceModel per variant, NOT blended into the
-      // parent Product — the product-level record only tracks total stock
-      // across all its variants.
-      for (const v of p.variations) {
-        if (!v.product_price_id) {
-          throw new BadRequest("product_price_id is required for variations");
-        }
-        if (v.unit_cost === undefined || v.unit_cost === null) {
-          throw new BadRequest("unit_cost is required for each variation");
-        }
-
-        const productPrice = await ProductPriceModel.findById(
-          v.product_price_id
-        );
-        if (!productPrice) {
-          throw new NotFound(`ProductPrice not found: ${v.product_price_id}`);
-        }
-
-        const vQty = Number(v.quantity) || 0;
-        const vUnitCost =
-          Number(v.unit_cost_after_discount ?? v.unit_cost) || 0;
-        const vCostTotal = vQty * vUnitCost;
-
-        // Variant-level total stock + running weighted-average cost — one
-        // atomic call via the aggregation-pipeline update above.
-        await ProductPriceModel.findByIdAndUpdate(
-          v.product_price_id,
-          buildAvgCostUpdatePipeline(vQty, vCostTotal)
-        );
-
-        await PurchaseItemOptionModel.create({
-          purchase_item_id: purchaseItem._id,
-          product_price_id: v.product_price_id,
-          option_id: v.option_id,
-          quantity: vQty,
-          unit_cost: v.unit_cost,
-        });
-
-        // ✅ Per-variant, per-warehouse stock — atomic upsert.
-        // Requires a unique compound index on
-        // { productId, productPriceId, warehouseId } in Product_Warehouse.
-        await Product_WarehouseModel.findOneAndUpdate(
-          {
-            productId: product_id,
-            productPriceId: v.product_price_id,
-            warehouseId: warehouse_id,
-          },
-          { $inc: { quantity: vQty } },
-          { upsert: true, new: true, setDefaultsOnInsert: true }
-        );
-      }
-
-      // Product-level total stock only — cost is NOT tracked here for
-      // variation products; it lives per-variant on ProductPriceModel.
-      await ProductModel.findByIdAndUpdate(product._id, {
-        $inc: { quantity: totalQuantity },
-      });
-    } else {
-      // ---- Simple product: no variant, cost lives on the Product itself ----
-      const unitCost = Number(p.unit_cost_after_discount ?? p.unit_cost) || 0;
-      const itemCostTotal = totalQuantity * unitCost;
-
-      await Product_WarehouseModel.findOneAndUpdate(
-        {
-          productId: product_id,
-          productPriceId: null,
-          warehouseId: warehouse_id,
-        },
-        { $inc: { quantity: totalQuantity } },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
-      );
-
-      // Product-level total stock + running weighted-average cost — atomic.
-      await ProductModel.findByIdAndUpdate(
-        product._id,
-        buildAvgCostUpdatePipeline(totalQuantity, itemCostTotal)
-      );
-    }
-
-    // Category running total — atomic
-    if ((product as any).categoryId) {
-      await CategoryModel.findByIdAndUpdate((product as any).categoryId, {
-        $inc: { product_quantity: totalQuantity },
-      });
-    }
-
-    // Warehouse running total — atomic
-    await WarehouseModel.findByIdAndUpdate(warehouse_id, {
-      $inc: { stock_Quantity: totalQuantity },
-    });
   }
 
   // ========== Process Materials ==========
@@ -1136,123 +1295,10 @@ export const updatePurchase = async (req: Request, res: Response) => {
   const targetWarehouseId =
     warehouse_id ?? (existingPurchase as any).warehouse_id;
  
-  const resolvedItems: Array<{
-    product: any;
-    product_id: any;
-    category_id: any;
-    totalQuantity: number;
-    hasVariations: boolean;
-    variations: Array<{
-      product_price_id: any;
-      option_id: any;
-      quantity: number;
-      unit_cost: number;
-      costTotal: number;
-    }>;
-    itemCostTotal: number;
-    raw: any;
-  }> = [];
- 
+  const resolvedItems: ResolvedPurchaseItem[] = [];
+
   for (const p of purchase_items) {
-    let category_id = p.category_id;
-    let product_id = p.product_id;
- 
-    if (p.product_code) {
-      const product_price = await ProductPriceModel.findOne({
-        code: p.product_code,
-      }).populate("productId");
-      if (product_price) {
-        const productDoc: any = product_price.productId;
-        product_id = productDoc?._id;
-        category_id = productDoc?.categoryId;
-      }
-    }
- 
-    const product = await ProductModel.findById(product_id);
-    if (!product) throw new NotFound(`Product not found: ${product_id}`);
- 
-    // Keep the category used for the PurchaseItem record and the category
-    // actually incremented in sync — previously these could diverge.
-    if (!category_id) category_id = (product as any).categoryId;
- 
-    if ((product as any).exp_ability) {
-      const expiryDateValue = p.expiry_date || p.date_of_expiery;
-      if (!expiryDateValue) {
-        throw new BadRequest(
-          `Expiry date is required for product: ${(product as any).name}`
-        );
-      }
-      const expiryDate = new Date(expiryDateValue);
-      const today = new Date();
-      expiryDate.setHours(0, 0, 0, 0);
-      today.setHours(0, 0, 0, 0);
-      if (expiryDate < today) {
-        throw new BadRequest(
-          `Expiry date cannot be in the past for product: ${
-            (product as any).name
-          }`
-        );
-      }
-    }
- 
-    const hasVariations =
-      p.variations && Array.isArray(p.variations) && p.variations.length > 0;
- 
-    let totalQuantity = p.quantity ?? 0;
-    let itemCostTotal = 0;
-    const variations: Array<{
-      product_price_id: any;
-      option_id: any;
-      quantity: number;
-      unit_cost: number;
-      costTotal: number;
-    }> = [];
- 
-    if (hasVariations) {
-      totalQuantity = 0;
-      for (const v of p.variations) {
-        if (!v.product_price_id) {
-          throw new BadRequest("product_price_id is required for variations");
-        }
-        if (v.unit_cost === undefined || v.unit_cost === null) {
-          throw new BadRequest("unit_cost is required for each variation");
-        }
-        const productPrice = await ProductPriceModel.findById(
-          v.product_price_id
-        );
-        if (!productPrice) {
-          throw new NotFound(`ProductPrice not found: ${v.product_price_id}`);
-        }
-        const qty = v.quantity ?? 0;
-        const unitCost = Number(v.unit_cost_after_discount ?? v.unit_cost) || 0;
-        const costTotal = qty * unitCost;
-        totalQuantity += qty;
-        // NOTE: not added to itemCostTotal — cost for variation products
-        // lives per-variant on ProductPriceModel, not blended into the
-        // parent Product's cost.
-        variations.push({
-          product_price_id: v.product_price_id,
-          option_id: v.option_id,
-          quantity: qty,
-          unit_cost: v.unit_cost,
-          costTotal,
-        });
-      }
-    } else {
-      const unitCost = Number(p.unit_cost_after_discount ?? p.unit_cost) || 0;
-      itemCostTotal = totalQuantity * unitCost;
-    }
- 
-    resolvedItems.push({
-      product,
-      product_id,
-      category_id,
-      totalQuantity,
-      hasVariations,
-      variations,
-      itemCostTotal,
-      raw: p,
-    });
+    resolvedItems.push(await resolvePurchaseItem(p));
   }
  
   for (const m of purchase_materials) {
@@ -1387,95 +1433,12 @@ export const updatePurchase = async (req: Request, res: Response) => {
  
   // ========== Process New Products (atomic, already validated above) ==========
   for (const resolved of resolvedItems) {
-    const {
-      product,
-      product_id,
-      category_id,
-      totalQuantity,
-      hasVariations,
-      variations,
-      itemCostTotal,
-      raw: p,
-    } = resolved;
- 
-    const purchaseItem = await PurchaseItemModel.create({
-      date: p.date || (existingPurchase as any).date,
-      warehouse_id: targetWarehouseId,
-      purchase_id: existingPurchase._id,
-      category_id,
-      product_id,
-      patch_number: p.patch_number,
-      quantity: totalQuantity,
-      unit_cost: p.unit_cost,
-      subtotal: p.subtotal,
-      discount_share: p.discount_share || 0,
-      unit_cost_after_discount: p.unit_cost_after_discount || p.unit_cost,
-      tax: p.tax || 0,
-      item_type: "product",
-      date_of_expiery: (product as any).exp_ability
-        ? p.expiry_date || p.date_of_expiery
-        : undefined,
-    });
- 
-    if (hasVariations) {
-      for (const v of variations) {
-        // Per-variant stock + running weighted-average cost — atomic.
-        await ProductPriceModel.findByIdAndUpdate(
-          v.product_price_id,
-          buildAvgCostUpdatePipeline(v.quantity, v.costTotal)
-        );
- 
-        await PurchaseItemOptionModel.create({
-          purchase_item_id: purchaseItem._id,
-          product_price_id: v.product_price_id,
-          option_id: v.option_id,
-          quantity: v.quantity,
-          unit_cost: v.unit_cost,
-        });
- 
-        await Product_WarehouseModel.findOneAndUpdate(
-          {
-            productId: product_id,
-            productPriceId: v.product_price_id,
-            warehouseId: targetWarehouseId,
-          },
-          { $inc: { quantity: v.quantity } },
-          { upsert: true, new: true }
-        );
-      }
- 
-      // Product-level total stock only — cost stays on ProductPriceModel
-      // per variant, not blended here.
-      await ProductModel.findByIdAndUpdate(product_id, {
-        $inc: { quantity: totalQuantity },
-      });
-    } else {
-      await Product_WarehouseModel.findOneAndUpdate(
-        {
-          productId: product_id,
-          productPriceId: null,
-          warehouseId: targetWarehouseId,
-        },
-        { $inc: { quantity: totalQuantity } },
-        { upsert: true, new: true }
-      );
- 
-      // Product-level stock + running weighted-average cost — atomic.
-      await ProductModel.findByIdAndUpdate(
-        product_id,
-        buildAvgCostUpdatePipeline(totalQuantity, itemCostTotal)
-      );
-    }
- 
-    if (category_id) {
-      await CategoryModel.findByIdAndUpdate(category_id, {
-        $inc: { product_quantity: totalQuantity },
-      });
-    }
- 
-    await WarehouseModel.findByIdAndUpdate(targetWarehouseId, {
-      $inc: { stock_Quantity: totalQuantity },
-    });
+    await applyPurchaseItemAndStock(
+      resolved,
+      existingPurchase._id,
+      targetWarehouseId,
+      (existingPurchase as any).date
+    );
   }
  
   // ========== Process New Materials ==========
