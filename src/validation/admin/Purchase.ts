@@ -3,7 +3,8 @@ import Joi from "joi";
 export const optionSchema = Joi.string(); // مجرد ObjectId
 
 export const createPurchaseItemOptionSchema = Joi.object({
-  product_price_id: Joi.string().optional(),
+  product_price_id: Joi.string().allow(null, "").optional(),
+  variant_id: Joi.string().allow(null, "").optional(),
   option_id: Joi.string().optional(),
   quantity: Joi.number().optional(),
   unit_cost: Joi.number().optional(),
@@ -12,7 +13,8 @@ export const createPurchaseItemOptionSchema = Joi.object({
 
 
 export const createPurchaseItemVariationSchema = Joi.object({
-  product_price_id: Joi.string().optional(),
+  product_price_id: Joi.string().allow(null, "").optional(),
+  variant_id: Joi.string().allow(null, "").optional(),
   option_id: Joi.string().optional(),
   quantity: Joi.number().required(),
   unit_cost: Joi.number().optional(),
@@ -26,7 +28,10 @@ export const createPurchaseItemSchema = Joi.object({
   date: Joi.date().required(),
   category_id: Joi.string().optional(),
   product_id: Joi.string().optional(),
+  product_price_id: Joi.string().allow(null, "").optional(),
+  variant_id: Joi.string().allow(null, "").optional(),
   product_code: Joi.string().optional(),
+  quantity: Joi.number().optional(),
   expiry_date: Joi.date().optional(),
   unit_cost: Joi.number().required(),
   discount: Joi.number().required(),
@@ -80,7 +85,8 @@ export const createPurchaseSchema = Joi.object({
 // ___________________ Update _________________________
 
 export const updatePurchaseItemOptionSchema = Joi.object({
-  product_price_id: Joi.string().optional(),
+  product_price_id: Joi.string().allow(null, "").optional(),
+  variant_id: Joi.string().allow(null, "").optional(),
   option_id: Joi.string().optional(),
   quantity: Joi.number().optional(),
   unit_cost: Joi.number().optional(),
@@ -95,7 +101,8 @@ export const updatePurchaseItemSchema = Joi.object({
   date_of_expiery: Joi.date().optional(),
   product_code: Joi.string().optional(),
   product_id: Joi.string().optional(),
-  product_price_id: Joi.string().optional(),
+  product_price_id: Joi.string().allow(null, "").optional(),
+  variant_id: Joi.string().allow(null, "").optional(),
   patch_number: Joi.string().optional(),
   quantity: Joi.number().optional(),
   unit_cost: Joi.number().optional(),

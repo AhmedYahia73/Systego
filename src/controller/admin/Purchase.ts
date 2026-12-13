@@ -582,7 +582,7 @@ async function resolveProductPriceIdFromOptions(
 async function resolvePurchaseItem(p: any): Promise<ResolvedPurchaseItem> {
   let category_id = p.category_id;
   let product_id = p.product_id;
-  let matchedProductPriceId: any = p.product_price_id || null;
+  let matchedProductPriceId: any = p.product_price_id || p.variant_id || null;
 
   if (p.product_code) {
     const product_price = await ProductPriceModel.findOne({
@@ -657,7 +657,7 @@ async function resolvePurchaseItem(p: any): Promise<ResolvedPurchaseItem> {
   if (hasVariations) {
     totalQuantity = 0;
     for (const v of rawVariations) {
-      let productPriceId = v.product_price_id;
+      let productPriceId = v.product_price_id || v.variant_id;
       const optionIds = Array.isArray(v.options)
         ? v.options.map((o: any) => o.option_id).filter(Boolean)
         : v.option_id
