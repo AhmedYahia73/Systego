@@ -27,6 +27,14 @@ export const appSettingValidationSchema = Joi.object({
     .optional()
     .description("Map of color names to color values"),
 
+  availablePrice: Joi.boolean()
+    .optional()
+    .description("Whether prices are available/shown in the store"),
+
+  emenu: Joi.boolean()
+    .optional()
+    .description("Whether e-menu mode is enabled"),
+
   sections: Joi.array()
     .items(
       Joi.object({
