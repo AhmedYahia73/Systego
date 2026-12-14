@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { getAllCategorys, getCategoryById } from '../../controller/users/Category'
+import { getAllCategorys, getCategoryById, getLiteCategories } from '../../controller/users/Category'
 
 const categoryRoute = Router();
 
+categoryRoute.get("/lite", getLiteCategories);
 categoryRoute.get("/", getAllCategorys);
 categoryRoute.get("/:id", getCategoryById);
 

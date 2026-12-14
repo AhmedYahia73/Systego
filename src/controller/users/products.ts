@@ -1104,3 +1104,119 @@ export const getGalleryByOptions = asyncHandler(
     );
   },
 );
+
+/** Pick only the minimal product fields required by lite storefront endpoints. */
+const pickLiteProductFields = (formatted: any, includeDetails = false) => {
+  const base = {
+    _id: formatted._id,
+    name: formatted.name,
+    ar_name: formatted.ar_name,
+    price: formatted.price,
+    main_price: formatted.main_price,
+    image: formatted.image,
+    discount: formatted.discount,
+    tax: formatted.tax,
+    final_price: formatted.final_price,
+    quantity: formatted.quantity,
+    show_quantity: formatted.show_quantity,
+  };
+
+  if (!includeDetails) return base;
+
+  return {
+    ...base,
+    gallery_product: formatted.gallery_product ?? [],
+    variations: formatted.variations ?? [],
+  };
+};
+
+// Public lite products by category (no auth, minimal fields)
+export const getLiteProductsByCategory = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw new NotFound("Category ID is invalid");
+    }
+
+    const category = await CategoryModel.findOne({
+      _id: id,
+      Is_Online: true,
+      isDeleted: { $ne: true },
+    })
+      .select("_id")
+      .lean();
+
+    if (!category) {
+      throw new NotFound("Category not found or not online");
+    }
+
+    const onlineWarehouses = await WarehouseModel.find({ Is_Online: true })
+      .select("_id")
+      .lean();
+    const onlineWarehouseIds = onlineWarehouses.map((w) => w._id);
+
+    const pipeline = buildProductAggregationPipeline(
+      { categoryId: new mongoose.Types.ObjectId(id) },
+      [],
+      onlineWarehouseIds,
+    );
+    pipeline.push({ $sort: { created_at: -1 } });
+
+    const products = await ProductModel.aggregate(pipeline);
+    const liteProducts = products.map((p: any) =>
+      pickLiteProductFields(formatStoreProduct(p, onlineWarehouseIds), false),
+    );
+
+    return SuccessResponse(
+      res,
+      {
+        message: "Products retrieved successfully",
+        data: liteProducts,
+      },
+      200,
+    );
+  },
+);
+
+// Public lite single product by ID (no auth, minimal fields + gallery & variations)
+export const getLiteProductById = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw new NotFound("Product ID is invalid");
+    }
+
+    const onlineWarehouses = await WarehouseModel.find({ Is_Online: true })
+      .select("_id")
+      .lean();
+    const onlineWarehouseIds = onlineWarehouses.map((w) => w._id);
+
+    const pipeline = buildProductAggregationPipeline(
+      { _id: new mongoose.Types.ObjectId(id) },
+      [],
+      onlineWarehouseIds,
+    );
+
+    const product = await ProductModel.aggregate(pipeline);
+
+    if (!product || product.length === 0) {
+      throw new NotFound("Product not found");
+    }
+
+    const liteProduct = pickLiteProductFields(
+      formatStoreProduct(product[0], onlineWarehouseIds),
+      true,
+    );
+
+    return SuccessResponse(
+      res,
+      {
+        message: "Product retrieved successfully",
+        data: liteProduct,
+      },
+      200,
+    );
+  },
+);

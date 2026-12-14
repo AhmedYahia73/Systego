@@ -5,12 +5,16 @@ import {
   getBestSellingProducts,
   getProductsByCategory,
   getGalleryByOptions,
+  getLiteProductsByCategory,
+  getLiteProductById,
 } from "../../controller/users/products";
 import { optionalAuthenticated } from "../../middlewares/optionalAuthenticated";
 
 const productRoute = Router();
 
 productRoute.post("/gallery", getGalleryByOptions);
+productRoute.get("/lite/category/:id", getLiteProductsByCategory);
+productRoute.get("/lite/:id", getLiteProductById);
 
 productRoute.use(optionalAuthenticated);
 
