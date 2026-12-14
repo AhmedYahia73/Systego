@@ -10,7 +10,6 @@ const appSettingSchema = new mongoose.Schema({
   fontStyle: { type: String, default: 'default' },
   colors: { type: Map, of: String, default: {} },
   availablePrice: { type: Boolean, default: true },
-  emenu: { type: Boolean, default: false },
   
   sections: [{
     key: { type: String, required: true },

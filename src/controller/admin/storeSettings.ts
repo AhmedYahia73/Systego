@@ -62,7 +62,6 @@ export const getStoreSettings = asyncHandler(
         storeName: "Store",
         logoUrl: null,
         availablePrice: true,
-        emenu: false,
       });
     }
 
@@ -118,7 +117,6 @@ export const getStoreSettings = asyncHandler(
     }
 
     (settingsData as any).availablePrice = settingsData.availablePrice ?? true;
-    (settingsData as any).emenu = settingsData.emenu ?? false;
     (settingsData as any).ecommerceData = ecommerceData;
 
     SuccessResponse(
@@ -144,7 +142,6 @@ export const updateStoreSettings = asyncHandler(
       colors,
       sections,
       availablePrice,
-      emenu,
     } = req.body;
 
     const logoData = logoUrl;
@@ -193,7 +190,6 @@ export const updateStoreSettings = asyncHandler(
         colors: colors || {},
         sections: sections || [],
         availablePrice: typeof availablePrice === "boolean" ? availablePrice : true,
-        emenu: typeof emenu === "boolean" ? emenu : false,
       });
     } else {
       if (storeName) {
@@ -230,7 +226,6 @@ export const updateStoreSettings = asyncHandler(
       if (colors) settings.colors = colors;
       if (sections) settings.sections = sections;
       if (typeof availablePrice === "boolean") settings.availablePrice = availablePrice;
-      if (typeof emenu === "boolean") settings.emenu = emenu;
 
       // Clean up legacy logo fields from DB
       (settings as any).logo = undefined;
