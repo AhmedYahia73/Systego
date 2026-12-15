@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import zlib from "zlib";
 import { ProductModel } from "../models/schema/admin/products";
 import {
   ProductPriceModel,
@@ -249,6 +250,182 @@ function isRowEmpty(row: ExcelJS.Row, maxCol: number): boolean {
     if (getCellText(row.getCell(c)) !== "") return false;
   }
   return true;
+}
+
+const ZIP_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function zipCrc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = ZIP_CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Strips drawing/image/richData entries and worksheet drawing references from an .xlsx ZIP buffer
+ * so ExcelJS does not crash with "Cannot read properties of undefined (reading 'anchors')".
+ */
+function stripDrawingsFromXlsx(zipBuf: Buffer): Buffer {
+  // Locate End of Central Directory (EOCD)
+  let eocdOffset = -1;
+  for (let i = zipBuf.length - 22; i >= Math.max(0, zipBuf.length - 65557); i--) {
+    if (zipBuf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) return zipBuf;
+
+  const totalEntries = zipBuf.readUInt16LE(eocdOffset + 10);
+  let cdOffset = zipBuf.readUInt32LE(eocdOffset + 16);
+
+  const keptEntries: Array<{ name: string; data: Buffer }> = [];
+
+  for (let idx = 0; idx < totalEntries; idx++) {
+    if (zipBuf.readUInt32LE(cdOffset) !== 0x02014b50) break;
+
+    const method = zipBuf.readUInt16LE(cdOffset + 10);
+    const compSize = zipBuf.readUInt32LE(cdOffset + 20);
+    const nameLen = zipBuf.readUInt16LE(cdOffset + 28);
+    const extraLen = zipBuf.readUInt16LE(cdOffset + 30);
+    const commentLen = zipBuf.readUInt16LE(cdOffset + 32);
+    const localHeaderOffset = zipBuf.readUInt32LE(cdOffset + 42);
+
+    const name = zipBuf.toString("utf8", cdOffset + 46, cdOffset + 46 + nameLen);
+    cdOffset += 46 + nameLen + extraLen + commentLen;
+
+    // Skip drawing, media, and richData parts
+    if (
+      name.startsWith("xl/drawings/") ||
+      name.startsWith("xl/media/") ||
+      name.startsWith("xl/richData/")
+    ) {
+      continue;
+    }
+
+    const localNameLen = zipBuf.readUInt16LE(localHeaderOffset + 26);
+    const localExtraLen = zipBuf.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const rawCompressed = zipBuf.subarray(dataStart, dataStart + compSize);
+
+    let data: Buffer;
+    if (method === 0) {
+      data = Buffer.from(rawCompressed);
+    } else if (method === 8) {
+      data = zlib.inflateRawSync(rawCompressed);
+    } else {
+      continue;
+    }
+
+    if (/^xl\/worksheets\/_rels\/sheet\d+\.xml\.rels$/i.test(name)) {
+      const cleaned = data
+        .toString("utf8")
+        .replace(/<Relationship\b[^>]*Type="[^"]*\/(drawing|vmlDrawing|image)"[^>]*\/>/gi, "");
+      data = Buffer.from(cleaned, "utf8");
+    } else if (/^xl\/worksheets\/sheet\d+\.xml$/i.test(name)) {
+      const cleaned = data
+        .toString("utf8")
+        .replace(/<drawing\b[^>]*\/>/gi, "")
+        .replace(/<legacyDrawing\b[^>]*\/>/gi, "");
+      data = Buffer.from(cleaned, "utf8");
+    } else if (name === "[Content_Types].xml") {
+      const cleaned = data
+        .toString("utf8")
+        .replace(/<Override\b[^>]*PartName="\/xl\/(drawings|richData)\/[^"]*"[^>]*\/>/gi, "");
+      data = Buffer.from(cleaned, "utf8");
+    }
+
+    keptEntries.push({ name, data });
+  }
+
+  // Rebuild ZIP
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  for (const entry of keptEntries) {
+    const nameBuf = Buffer.from(entry.name, "utf8");
+    const compressed = zlib.deflateRawSync(entry.data);
+    const crc = zipCrc32(entry.data);
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0x0800, 6);
+    localHeader.writeUInt16LE(8, 8);
+    localHeader.writeUInt16LE(0, 10);
+    localHeader.writeUInt16LE(0x5421, 12);
+    localHeader.writeUInt32LE(crc, 14);
+    localHeader.writeUInt32LE(compressed.length, 18);
+    localHeader.writeUInt32LE(entry.data.length, 22);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+    localHeader.writeUInt16LE(0, 28);
+    localParts.push(localHeader, nameBuf, compressed);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0x0800, 8);
+    centralHeader.writeUInt16LE(8, 10);
+    centralHeader.writeUInt16LE(0, 12);
+    centralHeader.writeUInt16LE(0x5421, 14);
+    centralHeader.writeUInt32LE(crc, 16);
+    centralHeader.writeUInt32LE(compressed.length, 20);
+    centralHeader.writeUInt32LE(entry.data.length, 24);
+    centralHeader.writeUInt16LE(nameBuf.length, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+    centralParts.push(centralHeader, nameBuf);
+
+    offset += localHeader.length + nameBuf.length + compressed.length;
+  }
+
+  const centralDir = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(keptEntries.length, 8);
+  eocd.writeUInt16LE(keptEntries.length, 10);
+  eocd.writeUInt32LE(centralDir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralDir, eocd]);
+}
+
+async function loadWorkbookSafely(fileBuffer: Buffer): Promise<ExcelJS.Workbook> {
+  const workbook = new ExcelJS.Workbook();
+  const toArrayBuffer = (buf: Buffer) =>
+    buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+
+  try {
+    await workbook.xlsx.load(toArrayBuffer(fileBuffer), {
+      ignoreNodes: ["drawing", "legacyDrawing", "picture"],
+    });
+    return workbook;
+  } catch {
+    const cleanedBuffer = stripDrawingsFromXlsx(fileBuffer);
+    const cleanWorkbook = new ExcelJS.Workbook();
+    await cleanWorkbook.xlsx.load(toArrayBuffer(cleanedBuffer));
+    return cleanWorkbook;
+  }
 }
 
 function colIndexToLetter(index: number): string {
@@ -529,12 +706,7 @@ export async function processProductExcelImport(
   const mode: "validate" | "commit" = options.mode === "validate" ? "validate" : "commit";
   const skipExisting = options.skipExisting !== false;
 
-  const workbook = new ExcelJS.Workbook();
-  const arrayBuffer = fileBuffer.buffer.slice(
-    fileBuffer.byteOffset,
-    fileBuffer.byteOffset + fileBuffer.byteLength
-  ) as ArrayBuffer;
-  await workbook.xlsx.load(arrayBuffer);
+  const workbook = await loadWorkbookSafely(fileBuffer);
 
   // Support named "Products" sheet or fallback to worksheet 1 for backwards compatibility
   const productsSheet =
