@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import zlib from "zlib";
+import { generateEAN13Barcode } from "./barcode";
 import { ProductModel } from "../models/schema/admin/products";
 import {
   ProductPriceModel,
@@ -37,6 +38,7 @@ export interface ImportResult {
   created_count: number;
   skipped_count: number;
   error_count: number;
+  created_categories: string[];
   created: { name: string; ar_name: string; code?: string; variations: number }[];
   skipped: ImportSkippedItem[];
   errors: ImportErrorItem[];
@@ -128,7 +130,7 @@ export function findByNameLike<T>(
   query: string,
   entityLabel: string,
   getNames: (item: T) => Array<string | undefined | null>
-): { match?: T; error?: string } {
+): { match?: T; error?: string; notFound?: boolean } {
   const normQuery = normalizeSearchText(query);
   if (!normQuery) {
     return { error: `${entityLabel} name is empty` };
@@ -177,7 +179,7 @@ export function findByNameLike<T>(
     };
   }
 
-  return { error: `${entityLabel} "${query}" not found` };
+  return { error: `${entityLabel} "${query}" not found`, notFound: true };
 }
 
 function getCellText(cell: ExcelJS.Cell): string {
@@ -546,7 +548,7 @@ export async function generateProductImportTemplate(): Promise<Buffer> {
     { key: "description", header: "description", required: false, width: 30, comment: "Optional. Product English description." },
     { key: "category", header: "category", required: true, width: 26, comment: "Required. Existing category name(s), comma-separated (matched by LIKE %name%)." },
     { key: "brand", header: "brand", required: false, width: 20, comment: "Optional. Existing brand name (matched by LIKE %name%)." },
-    { key: "code", header: "code", required: false, width: 18, comment: "Required for simple products (no variations). Unique barcode / SKU." },
+    { key: "code", header: "code", required: false, width: 18, comment: "Optional. Unique barcode / SKU. Auto-generated if left empty." },
     { key: "price", header: "price", required: false, width: 14, comment: "Required for simple products (no variations). Selling price >= 0." },
     { key: "cost", header: "cost", required: false, width: 14, comment: "Optional. Purchase / cost price." },
     { key: "whole_price", header: "whole_price", required: false, width: 14, comment: "Optional. Wholesale price." },
@@ -599,7 +601,7 @@ export async function generateProductImportTemplate(): Promise<Buffer> {
     comment: string;
   }> = [
     { key: "product", header: "product", required: true, width: 24, comment: "Required. Exact or partial name of a product in the Products sheet." },
-    { key: "code", header: "code", required: true, width: 18, comment: "Required. Unique barcode / SKU for this variant." },
+    { key: "code", header: "code", required: false, width: 18, comment: "Optional. Unique barcode / SKU for this variant. Auto-generated if left empty." },
     { key: "price", header: "price", required: true, width: 14, comment: "Required. Selling price for this variant." },
     { key: "cost", header: "cost", required: false, width: 14, comment: "Optional. Cost price for this variant. Default: 0." },
     { key: "start_quantity", header: "start_quantity", required: false, width: 15, comment: "Optional. Reference start quantity. Default: 0." },
@@ -725,6 +727,7 @@ export async function processProductExcelImport(
       created_count: 0,
       skipped_count: 0,
       error_count: 1,
+      created_categories: [],
       created: [],
       skipped: [],
       errors: [{ sheet: "Workbook", row: 0, message: "Products worksheet not found" }],
@@ -990,6 +993,19 @@ export async function processProductExcelImport(
   // Group variations by product using LIKE "%name%" against parsedProducts
   const variationsByProductRow = new Map<number, ParsedVariationRow[]>();
   const fileVariantCodes = new Set<string>();
+  const fileProductCodes = new Set<string>();
+
+  const generateUniqueCode = (): string => {
+    let candidate = "";
+    do {
+      candidate = generateEAN13Barcode();
+    } while (
+      dbCodes.has(candidate) ||
+      fileVariantCodes.has(candidate) ||
+      fileProductCodes.has(candidate)
+    );
+    return candidate;
+  };
 
   for (const vRow of parsedVariations) {
     if (!vRow.product) {
@@ -997,7 +1013,8 @@ export async function processProductExcelImport(
       continue;
     }
     if (!vRow.code) {
-      errors.push({ sheet: "Variations", row: vRow.rowNumber, field: "code", product: vRow.product, message: "Variant code is required" });
+      vRow.code = generateUniqueCode();
+      fileVariantCodes.add(vRow.code);
     } else if (fileVariantCodes.has(vRow.code)) {
       errors.push({ sheet: "Variations", row: vRow.rowNumber, field: "code", product: vRow.product, message: `Duplicate variant code "${vRow.code}" in file` });
     } else if (dbCodes.has(vRow.code)) {
@@ -1034,7 +1051,6 @@ export async function processProductExcelImport(
 
   // Validate & prepare every product
   const fileProductNames = new Set<string>();
-  const fileProductCodes = new Set<string>();
 
   interface PreparedProduct {
     rowNumber: number;
@@ -1052,6 +1068,8 @@ export async function processProductExcelImport(
   }
 
   const prepared: PreparedProduct[] = [];
+  // Track missing categories by normalized name so they are created once on commit
+  const pendingCategories = new Map<string, { placeholderId: string; name: string }>();
 
   for (const prod of parsedProducts) {
     const prodLabel = prod.name || prod.ar_name || `Row ${prod.rowNumber}`;
@@ -1104,7 +1122,8 @@ export async function processProductExcelImport(
         errors.push({ sheet: "Products", row: prod.rowNumber, field: "price", product: prodLabel, message: "Price is required when product has no variations" });
       }
       if (!prod.code) {
-        errors.push({ sheet: "Products", row: prod.rowNumber, field: "code", product: prodLabel, message: "Code is required when product has no variations" });
+        prod.code = generateUniqueCode();
+        fileProductCodes.add(prod.code);
       }
     }
 
@@ -1131,7 +1150,7 @@ export async function processProductExcelImport(
       }
     }
 
-    // Lookup categories (comma-separated, LIKE %name%)
+    // Lookup categories (comma-separated, LIKE %name%); auto-create if not found
     const categoryIds: string[] = [];
     if (!prod.category) {
       errors.push({ sheet: "Products", row: prod.rowNumber, field: "category", product: prodLabel, message: "At least one category is required" });
@@ -1139,11 +1158,21 @@ export async function processProductExcelImport(
       const catNames = prod.category.split(",").map((c) => c.trim()).filter(Boolean);
       for (const catName of catNames) {
         const res = findByNameLike(categories as any[], catName, "Category", (c) => [c.name, c.ar_name]);
-        if (res.error || !res.match) {
-          errors.push({ sheet: "Products", row: prod.rowNumber, field: "category", product: prodLabel, message: res.error || `Category "${catName}" not found` });
-        } else {
+        if (res.match) {
           const id = String(res.match._id);
           if (!categoryIds.includes(id)) categoryIds.push(id);
+        } else if (res.notFound) {
+          const normCat = normalizeSearchText(catName);
+          let pending = pendingCategories.get(normCat);
+          if (!pending) {
+            pending = { placeholderId: `__NEW_CAT__:${normCat}`, name: catName };
+            pendingCategories.set(normCat, pending);
+          }
+          if (!categoryIds.includes(pending.placeholderId)) {
+            categoryIds.push(pending.placeholderId);
+          }
+        } else {
+          errors.push({ sheet: "Products", row: prod.rowNumber, field: "category", product: prodLabel, message: res.error || `Category "${catName}" is invalid` });
         }
       }
     }
@@ -1318,6 +1347,8 @@ export async function processProductExcelImport(
     });
   }
 
+  const pendingCategoryNames = Array.from(pendingCategories.values()).map((c) => c.name);
+
   // All-or-nothing: if any error exists, do NOT write anything to the database
   if (mode === "validate" || errors.length > 0) {
     return {
@@ -1328,15 +1359,31 @@ export async function processProductExcelImport(
       created_count: 0,
       skipped_count: skipped.length,
       error_count: errors.length,
+      created_categories: pendingCategoryNames,
       created: [],
       skipped,
       errors,
     };
   }
 
-  // Commit phase
+  // Commit phase: create any missing categories first (once each)
+  const resolvedPendingCategoryIds = new Map<string, string>();
+  for (const pending of pendingCategories.values()) {
+    const newCategory = await CategoryModel.create({
+      name: pending.name,
+      ar_name: pending.name,
+    });
+    resolvedPendingCategoryIds.set(pending.placeholderId, String(newCategory._id));
+  }
+
   const created: ImportResult["created"] = [];
   for (const item of prepared) {
+    const resolvedCategoryIds = item.categoryIds.map(
+      (id) => resolvedPendingCategoryIds.get(id) ?? id
+    );
+    item.categoryIds = resolvedCategoryIds;
+    item.payload.categoryId = resolvedCategoryIds;
+
     const product = await ProductModel.create(item.payload);
 
     for (const catId of item.categoryIds) {
@@ -1411,6 +1458,7 @@ export async function processProductExcelImport(
     created_count: created.length,
     skipped_count: skipped.length,
     error_count: 0,
+    created_categories: pendingCategoryNames,
     created,
     skipped,
     errors: [],
