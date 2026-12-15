@@ -73,14 +73,24 @@ export function localizePayload(data: any, lang: SupportedLanguage): any {
       if (key.startsWith("ar_") && key.length > 3) {
         const baseKey = key.slice(3);
         const arVal = result[key];
-        if (arVal !== undefined && arVal !== null && arVal !== "") {
+        if (
+          arVal !== undefined &&
+          arVal !== null &&
+          arVal !== "" &&
+          !(Array.isArray(result[baseKey]) && !Array.isArray(arVal))
+        ) {
           result[baseKey] = arVal;
         }
         delete result[key];
       } else if (key.endsWith("_ar") && key.length > 3) {
         const baseKey = key.slice(0, -3);
         const arVal = result[key];
-        if (arVal !== undefined && arVal !== null && arVal !== "") {
+        if (
+          arVal !== undefined &&
+          arVal !== null &&
+          arVal !== "" &&
+          !(Array.isArray(result[baseKey]) && !Array.isArray(arVal))
+        ) {
           result[baseKey] = arVal;
         }
         delete result[key];
@@ -96,14 +106,24 @@ export function localizePayload(data: any, lang: SupportedLanguage): any {
       if (key.startsWith("en_") && key.length > 3) {
         const baseKey = key.slice(3);
         const enVal = result[key];
-        if (enVal !== undefined && enVal !== null && enVal !== "") {
+        if (
+          enVal !== undefined &&
+          enVal !== null &&
+          enVal !== "" &&
+          !(Array.isArray(result[baseKey]) && !Array.isArray(enVal))
+        ) {
           result[baseKey] = enVal;
         }
         delete result[key];
       } else if (key.endsWith("_en") && key.length > 3) {
         const baseKey = key.slice(0, -3);
         const enVal = result[key];
-        if (enVal !== undefined && enVal !== null && enVal !== "") {
+        if (
+          enVal !== undefined &&
+          enVal !== null &&
+          enVal !== "" &&
+          !(Array.isArray(result[baseKey]) && !Array.isArray(enVal))
+        ) {
           result[baseKey] = enVal;
         }
         delete result[key];
