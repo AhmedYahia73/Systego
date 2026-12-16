@@ -1,5 +1,7 @@
 import { Request, Response } from "express";
+import mongoose from "mongoose";
 import { PurchaseModel } from "../../models/schema/admin/Purchase";
+import { PurchaseDraftModel } from "../../models/schema/admin/PurchaseDraft";
 import { PurchaseItemModel } from "../../models/schema/admin/purchase_item";
 import { PurchaseDuePaymentModel } from "../../models/schema/admin/purchase_due_payment";
 import { PurchaseInstallmentModel } from "../../models/schema/admin/PurchaseInstallment";
@@ -1526,5 +1528,168 @@ export const updatePurchase = async (req: Request, res: Response) => {
   SuccessResponse(res, {
     message: "Purchase updated successfully",
     purchase: fullPurchase,
+  });
+};
+
+// ==================== Purchase Drafts ====================
+
+const populatePurchaseDraftQuery = (query: any) =>
+  query
+    .populate("warehouse_id")
+    .populate("supplier_id")
+    .populate("tax_id")
+    .populate("admin_id", "username email phone role");
+
+const buildPurchaseDraftPayload = async (body: any, req: Request) => {
+  const payload: Record<string, any> = {};
+
+  if (body.date !== undefined && body.date !== null && body.date !== "") {
+    payload.date = body.date;
+  }
+
+  if (body.warehouse_id !== undefined) {
+    if (body.warehouse_id) {
+      const existingWarehouse = await WarehouseModel.findById(body.warehouse_id);
+      if (!existingWarehouse) throw new BadRequest("Warehouse not found");
+      payload.warehouse_id = body.warehouse_id;
+    } else {
+      payload.warehouse_id = undefined;
+    }
+  }
+
+  if (body.supplier_id !== undefined) {
+    payload.supplier_id = body.supplier_id || null;
+  }
+
+  if (body.tax_id !== undefined) {
+    if (body.tax_id) {
+      const existingTax = await TaxesModel.findById(body.tax_id);
+      if (!existingTax) throw new BadRequest("Tax not found");
+      payload.tax_id = body.tax_id;
+    } else {
+      payload.tax_id = undefined;
+    }
+  }
+
+  if (body.receipt_img !== undefined) {
+    if (body.receipt_img && typeof body.receipt_img === "string" && body.receipt_img.startsWith("data:")) {
+      payload.receipt_img = await saveBase64Image(
+        body.receipt_img,
+        Date.now().toString(),
+        req,
+        "Purchases"
+      );
+    } else {
+      payload.receipt_img = body.receipt_img || undefined;
+    }
+  }
+
+  if (body.payment_status !== undefined && body.payment_status !== null && body.payment_status !== "") {
+    payload.payment_status = body.payment_status;
+  }
+
+  const scalarFields = [
+    "exchange_rate",
+    "total",
+    "discount",
+    "shipping_cost",
+    "grand_total",
+    "note",
+    "quantity",
+  ];
+  for (const field of scalarFields) {
+    if (body[field] !== undefined) {
+      payload[field] = body[field];
+    }
+  }
+
+  const arrayFields = [
+    "purchase_items",
+    "purchase_materials",
+    "financials",
+    "purchase_due_payment",
+    "installments",
+  ];
+  for (const field of arrayFields) {
+    if (body[field] !== undefined) {
+      payload[field] = Array.isArray(body[field]) ? body[field] : [];
+    }
+  }
+
+  return payload;
+};
+
+export const createPurchaseDraft = async (req: Request, res: Response) => {
+  const admin_id = (req.user as any)?.id || (req.user as any)?._id;
+  if (!admin_id) {
+    throw new BadRequest("Admin ID not found in token");
+  }
+
+  const payload = await buildPurchaseDraftPayload(req.body, req);
+
+  const createdDraft = await PurchaseDraftModel.create({
+    admin_id,
+    ...payload,
+  });
+
+  const draft = await populatePurchaseDraftQuery(
+    PurchaseDraftModel.findById(createdDraft._id)
+  );
+
+  SuccessResponse(res, {
+    message: "Purchase draft saved successfully",
+    draft,
+  });
+};
+
+export const getPurchaseDraftsByAdmin = async (req: Request, res: Response) => {
+  const { admin_id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(admin_id)) {
+    throw new BadRequest("Invalid admin_id");
+  }
+
+  const drafts = await populatePurchaseDraftQuery(
+    PurchaseDraftModel.find({ admin_id }).sort({ createdAt: -1 })
+  );
+
+  SuccessResponse(res, { drafts });
+};
+
+export const updatePurchaseDraft = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new BadRequest("Invalid draft id");
+  }
+
+  const existingDraft = await PurchaseDraftModel.findById(id);
+  if (!existingDraft) {
+    throw new NotFound("Purchase draft not found");
+  }
+
+  const payload = await buildPurchaseDraftPayload(req.body, req);
+
+  const draft = await populatePurchaseDraftQuery(
+    PurchaseDraftModel.findByIdAndUpdate(id, { $set: payload }, { new: true })
+  );
+
+  SuccessResponse(res, {
+    message: "Purchase draft updated successfully",
+    draft,
+  });
+};
+
+export const deletePurchaseDraft = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new BadRequest("Invalid draft id");
+  }
+
+  const deletedDraft = await PurchaseDraftModel.findByIdAndDelete(id);
+  if (!deletedDraft) {
+    throw new NotFound("Purchase draft not found");
+  }
+
+  SuccessResponse(res, {
+    message: "Purchase draft deleted successfully",
   });
 };

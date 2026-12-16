@@ -135,3 +135,64 @@ export const updatePurchaseSchema = Joi.object({
   purchase_due_payment: Joi.array().items(createPurchaseDuePaymentSchema).optional(),
   installments: Joi.array().optional(),
 });
+
+// ___________________ Draft (Flexible) _________________________
+
+export const draftPurchaseItemSchema = Joi.object({
+  date: Joi.date().allow(null, "").optional(),
+  category_id: Joi.string().allow(null, "").optional(),
+  product_id: Joi.string().allow(null, "").optional(),
+  product_price_id: Joi.string().allow(null, "").optional(),
+  variant_id: Joi.string().allow(null, "").optional(),
+  product_code: Joi.string().allow(null, "").optional(),
+  quantity: Joi.number().optional(),
+  expiry_date: Joi.date().allow(null, "").optional(),
+  unit_cost: Joi.number().optional(),
+  discount: Joi.number().optional(),
+  tax: Joi.number().optional(),
+  subtotal: Joi.number().optional(),
+  patch_number: Joi.string().allow(null, "").optional(),
+  date_of_expiery: Joi.date().allow(null, "").optional(),
+  discount_share: Joi.number().optional(),
+  unit_cost_after_discount: Joi.number().optional(),
+  options: Joi.array().items(createPurchaseItemOptionSchema).optional(),
+  variations: Joi.array().items(Joi.object().unknown(true)).optional(),
+}).unknown(true);
+
+export const draftPurchaseDuePaymentSchema = Joi.object({
+  date: Joi.date().allow(null, "").optional(),
+  amount: Joi.number().optional(),
+});
+
+export const draftFinancialSchema = Joi.object({
+  financial_id: Joi.string().allow(null, "").optional(),
+  payment_amount: Joi.number().optional(),
+});
+
+export const draftInstallmentSchema = Joi.object({
+  date: Joi.date().allow(null, "").optional(),
+  amount: Joi.number().optional(),
+});
+
+export const createPurchaseDraftSchema = Joi.object({
+  date: Joi.string().allow(null, "").optional(),
+  warehouse_id: Joi.string().allow(null, "").optional(),
+  receipt_img: Joi.string().allow(null, "").optional(),
+  supplier_id: Joi.string().allow(null, "").optional(),
+  tax_id: Joi.string().allow(null, "").optional(),
+  payment_status: Joi.string().valid("partial", "full", "later").allow(null, "").optional(),
+  exchange_rate: Joi.number().optional(),
+  total: Joi.number().optional(),
+  shipping_cost: Joi.number().optional(),
+  grand_total: Joi.number().optional(),
+  discount: Joi.number().optional(),
+  note: Joi.string().allow(null, "").optional(),
+  purchase_items: Joi.array().items(draftPurchaseItemSchema).optional(),
+  purchase_materials: Joi.array().optional(),
+  financials: Joi.array().items(draftFinancialSchema).optional(),
+  purchase_due_payment: Joi.array().items(draftPurchaseDuePaymentSchema).optional(),
+  installments: Joi.array().items(draftInstallmentSchema).optional(),
+  quantity: Joi.string().allow(null, "").optional(),
+});
+
+export const updatePurchaseDraftSchema = createPurchaseDraftSchema;

@@ -9,9 +9,18 @@ import {
   getExpiringProducts,
   getExpiredProducts,
   selection,
+  createPurchaseDraft,
+  getPurchaseDraftsByAdmin,
+  updatePurchaseDraft,
+  deletePurchaseDraft,
 } from "../../controller/admin/Purchase";
 import { validate } from "../../middlewares/validation";
-import { createPurchaseSchema, updatePurchaseSchema } from "../../validation/admin/Purchase";
+import {
+  createPurchaseSchema,
+  updatePurchaseSchema,
+  createPurchaseDraftSchema,
+  updatePurchaseDraftSchema,
+} from "../../validation/admin/Purchase";
 import { catchAsync } from "../../utils/catchAsync";
 import { authenticated } from "../../middlewares/authenticated";
 import { authorizePermissions } from "../../middlewares/haspremission";
@@ -27,6 +36,11 @@ route.get("/critical-expiry", authorizePermissions("purchase", "View"), catchAsy
 route.get("/expiring", authorizePermissions("purchase", "View"), catchAsync(getExpiringProducts));
 route.get("/expired", authorizePermissions("purchase", "View"), catchAsync(getExpiredProducts));
 route.get("/", authorizePermissions("purchase", "View"), catchAsync(getAllPurchases));
+
+route.post("/draft", authorizePermissions("purchase", "Add"), validate(createPurchaseDraftSchema), catchAsync(createPurchaseDraft));
+route.get("/draft/:admin_id", authorizePermissions("purchase", "View"), catchAsync(getPurchaseDraftsByAdmin));
+route.put("/draft/:id", authorizePermissions("purchase", "Edit"), validate(updatePurchaseDraftSchema), catchAsync(updatePurchaseDraft));
+route.delete("/draft/:id", authorizePermissions("purchase", "Delete"), catchAsync(deletePurchaseDraft));
 
 route.get("/:id", authorizePermissions("purchase", "View"), catchAsync(getPurchaseById));
 route.put("/:id", authorizePermissions("purchase", "Edit"), validate(updatePurchaseSchema), catchAsync(updatePurchase));
