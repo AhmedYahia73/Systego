@@ -141,6 +141,32 @@ export const PAPER_CONFIGS: Record<string, PaperConfig> = {
     gapX: 0,
     gapY: 0,
   },
+  "38x25": {
+    labelsPerSheet: 1,
+    sheetWidth: 38,
+    sheetHeight: 25,
+    labelWidth: 38,
+    labelHeight: 25,
+    columns: 1,
+    rows: 1,
+    marginTop: 0,
+    marginLeft: 0,
+    gapX: 0,
+    gapY: 0,
+  },
+  "38x12.5": {
+    labelsPerSheet: 1,
+    sheetWidth: 38,
+    sheetHeight: 12.5,
+    labelWidth: 38,
+    labelHeight: 12.5,
+    columns: 1,
+    rows: 1,
+    marginTop: 0,
+    marginLeft: 0,
+    gapX: 0,
+    gapY: 0,
+  },
 
 };
 

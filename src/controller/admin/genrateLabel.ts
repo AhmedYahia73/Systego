@@ -115,6 +115,16 @@ export const getAvailableLabelSizes = async (req: Request, res: Response) => {
       recommended: true,
       useCase: "أدوية - منتجات صغيرة",
     },
+    {
+      id: "38x12.5",
+      name: "38×12.5mm (ملصق رفيع جداً)",
+      description: "ملصق رفيع جداً",
+      paperType: "Thermal",
+      labelsPerSheet: 1,
+      labelSize: "38mm × 12.5mm",
+      recommended: false,
+      useCase: "منتجات صغيرة جداً - إكسسوارات",
+    },
   ];
 
   SuccessResponse(res, { labelSizes });
