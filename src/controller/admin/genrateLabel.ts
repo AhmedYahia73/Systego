@@ -46,6 +46,16 @@ export const getAvailableLabelSizes = async (req: Request, res: Response) => {
       useCase: "Xprinter XP-233B (USB - ESC/POS)",
     },
     {
+      id: "50x10",
+      name: "50×10mm (طابعات Xprinter XP-233B)",
+      description: "طابعات Xprinter XP-233B (عرض ورق 20-60mm)",
+      paperType: "Thermal",
+      labelsPerSheet: 1,
+      labelSize: "50mm × 10mm",
+      recommended: true,
+      useCase: "Xprinter XP-233B (USB - ESC/POS)",
+    },
+    {
       id: "57x45",
       name: "57×45mm (طابعات Xprinter)",
       description: "طابعات Xprinter",

@@ -49,6 +49,20 @@ export const PAPER_CONFIGS: Record<string, PaperConfig> = {
     gapX: 0,
     gapY: 0,
   },
+  
+  "50x10": {
+    labelsPerSheet: 1,
+    sheetWidth: 50,
+    sheetHeight: 10,
+    labelWidth: 50,
+    labelHeight: 10,
+    columns: 1,
+    rows: 1,
+    marginTop: 0,
+    marginLeft: 0,
+    gapX: 0,
+    gapY: 0,
+  },
   "60x20": {
     labelsPerSheet: 1,
     sheetWidth: 60,
