@@ -56,12 +56,12 @@ export async function buildProductsWithVariations(options: BuildProductsOptions 
           })
             .populate({
               path: "option_id",
-              select: "_id name variationId",
+              select: "_id name ar_name variationId",
             })
             .lean();
 
           // نجمع الـ options حسب الـ variation (Color, Size, ...)
-          const groupedOptions: Record<string, any[]> = {};
+          const groupedOptions: Record<string, { name: string; ar_name: string; options: any[] }> = {};
 
           for (const po of options) {
             const option = po.option_id as any;
@@ -73,16 +73,17 @@ export async function buildProductsWithVariations(options: BuildProductsOptions 
 
             if (variation) {
               if (!groupedOptions[variation.name]) {
-                groupedOptions[variation.name] = [];
+                groupedOptions[variation.name] = {
+                  name: variation.name,
+                  ar_name: variation.ar_name,
+                  options: [],
+                };
               }
-              groupedOptions[variation.name].push(option);
+              groupedOptions[variation.name].options.push(option);
             }
           }
 
-          const variationsArray = Object.keys(groupedOptions).map((varName) => ({
-            name: varName,
-            options: groupedOptions[varName],
-          }));
+          const variationsArray = Object.values(groupedOptions);
 
           return {
             ...price,

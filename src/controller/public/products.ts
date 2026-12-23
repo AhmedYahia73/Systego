@@ -28,7 +28,7 @@ export const getPublicProducts = async (req: Request, res: Response) => {
           ? await ProductPriceOptionModel.find({
               product_price_id: { $in: variationIds },
             })
-              .populate({ path: "option_id", select: "name" })
+              .populate({ path: "option_id", select: "name ar_name" })
               .lean()
           : [];
 
@@ -39,8 +39,12 @@ export const getPublicProducts = async (req: Request, res: Response) => {
         const optionNames = opts
           .map((po: any) => po.option_id?.name)
           .filter(Boolean);
+        const optionArNames = opts
+          .map((po: any) => po.option_id?.ar_name || po.option_id?.name)
+          .filter(Boolean);
         return {
           option_name: optionNames.length ? optionNames.join(" / ") : null,
+          ar_option_name: optionArNames.length ? optionArNames.join(" / ") : null,
           price: v.price,
         };
       });

@@ -190,22 +190,23 @@ export const getAllOnlineOrders = async (req: Request, res: Response) => {
   ];
 
   // 2) Variant options
-  const variantOptionsMap = new Map<string, string[]>();
+  const variantOptionsMap = new Map<string, { name: string; ar_name: string }[]>();
 
   if (variantIds.length) {
     const productPriceOptions = await ProductPriceOptionModel.find({
       product_price_id: { $in: variantIds },
     })
-      .populate({ path: "option_id", select: "name" })
+      .populate({ path: "option_id", select: "name ar_name" })
       .lean();
 
     for (const ppo of productPriceOptions as any[]) {
       const key = ppo.product_price_id.toString();
       const optionName = ppo.option_id?.name;
+      const optionArName = ppo.option_id?.ar_name || optionName;
       if (!optionName) continue;
 
       if (!variantOptionsMap.has(key)) variantOptionsMap.set(key, []);
-      variantOptionsMap.get(key)!.push(optionName);
+      variantOptionsMap.get(key)!.push({ name: optionName, ar_name: optionArName });
     }
   }
 
@@ -219,18 +220,23 @@ export const getAllOnlineOrders = async (req: Request, res: Response) => {
       order.user?.phone ||
       "",
     cartItems: (order.cartItems || []).map((item: any) => {
-      const options = item.variant
+      const variantOpts = item.variant
         ? variantOptionsMap.get(item.variant.toString()) || []
         : [];
+      const options = variantOpts.map((o) => o.name);
+      const ar_options = variantOpts.map((o) => o.ar_name);
 
       const baseName = item.product?.name ?? "";
+      const baseArName = item.product?.ar_name ?? baseName;
 
       return {
         ...item,
         options,
+        ar_options,
         product: item.product && {
           ...item.product,
           fullName: [baseName, ...options].join(" ").trim(),
+          ar_fullName: [baseArName, ...ar_options].join(" ").trim(),
         },
       };
     }),

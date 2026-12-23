@@ -177,6 +177,7 @@ export const getStocktakeItems = async (req: Request, res: Response) => {
   ];
 
   const optionLabelsByPriceId = new Map<string, string>();
+  const arOptionLabelsByPriceId = new Map<string, string>();
 
   if (productPriceIds.length > 0) {
     const allOptions = await ProductPriceOptionModel.find({
@@ -184,7 +185,7 @@ export const getStocktakeItems = async (req: Request, res: Response) => {
     })
       .populate({
         path: "option_id",
-        select: "_id name variationId",
+        select: "_id name ar_name variationId",
       })
       .lean();
 
@@ -215,15 +216,21 @@ export const getStocktakeItems = async (req: Request, res: Response) => {
       }
 
       const labelParts: string[] = [];
+      const arLabelParts: string[] = [];
       for (const varName of Object.keys(groupedOptions)) {
         const optionNames = groupedOptions[varName]
           .map((o: any) => o.name)
           .join("/");
+        const arOptionNames = groupedOptions[varName]
+          .map((o: any) => o.ar_name || o.name)
+          .join("/");
         labelParts.push(optionNames);
+        arLabelParts.push(arOptionNames);
       }
 
       if (labelParts.length > 0) {
         optionLabelsByPriceId.set(priceId, labelParts.join(" - "));
+        arOptionLabelsByPriceId.set(priceId, arLabelParts.join(" - "));
       }
     }
   }
@@ -232,13 +239,25 @@ export const getStocktakeItems = async (req: Request, res: Response) => {
     const variationLabel = item.productPriceId
       ? optionLabelsByPriceId.get(item.productPriceId.toString())
       : null;
+    const arVariationLabel = item.productPriceId
+      ? arOptionLabelsByPriceId.get(item.productPriceId.toString())
+      : null;
 
     const displayName =
       variationLabel && !item.productNameSnapshot.includes(variationLabel)
         ? `${item.productNameSnapshot} - ${variationLabel}`
         : item.productNameSnapshot;
 
-    return { ...item, productNameSnapshot: displayName };
+    const arDisplayName =
+      arVariationLabel && !item.productNameSnapshot.includes(arVariationLabel)
+        ? `${item.productNameSnapshot} - ${arVariationLabel}`
+        : item.productNameSnapshot;
+
+    return {
+      ...item,
+      productNameSnapshot: displayName,
+      ar_productNameSnapshot: arDisplayName,
+    };
   });
 
   const searchLower = String(search).toLowerCase();
@@ -377,7 +396,7 @@ export const exportStocktakeSheet = async (req: Request, res: Response) => {
     const allOptions = await ProductPriceOptionModel.find({
       product_price_id: { $in: productPriceIds },
     })
-      .populate({ path: "option_id", select: "_id name variationId" })
+      .populate({ path: "option_id", select: "_id name ar_name variationId" })
       .lean();
 
     const optionsByPriceId: Record<string, any[]> = {};

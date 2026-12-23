@@ -406,7 +406,7 @@ export const selection = async (req: Request, res: Response): Promise<void> => {
   })
     .populate({
       path: "option_id",
-      select: "_id name variationId",
+      select: "_id name ar_name variationId",
     })
     .lean();
 
@@ -432,7 +432,7 @@ export const selection = async (req: Request, res: Response): Promise<void> => {
         (po: any) => po.product_price_id.toString() === price._id.toString()
       );
 
-      const groupedOptions: Record<string, any[]> = {};
+      const groupedOptions: Record<string, { name: string; ar_name: string; options: any[] }> = {};
 
       for (const po of options) {
         const option = (po as any).option_id;
@@ -444,15 +444,18 @@ export const selection = async (req: Request, res: Response): Promise<void> => {
 
         if (variation) {
           const varName = (variation as any).name;
-          if (!groupedOptions[varName]) groupedOptions[varName] = [];
-          groupedOptions[varName].push(option);
+          if (!groupedOptions[varName]) {
+            groupedOptions[varName] = {
+              name: varName,
+              ar_name: (variation as any).ar_name,
+              options: [],
+            };
+          }
+          groupedOptions[varName].options.push(option);
         }
       }
 
-      const variationsArray = Object.keys(groupedOptions).map((varName) => ({
-        name: varName,
-        options: groupedOptions[varName],
-      }));
+      const variationsArray = Object.values(groupedOptions);
 
       return {
         ...price,

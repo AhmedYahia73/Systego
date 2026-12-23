@@ -10,24 +10,38 @@ export const createVariationWithOptions = async (req: Request, res: Response) =>
 
 const { name, ar_name, options } = req.body;
     if (!name) throw new BadRequest("Variation name is required");
+    if (!ar_name) throw new BadRequest("Variation Arabic name is required");
 
     const existVariation = await VariationModel.findOne({ name });
     if (existVariation) throw new BadRequest("Variation already exists")
-    // إنشاء الـ Variation
-    const variation = await VariationModel.create({ name, ar_name });
 
-    // إنشاء الـ Options لو موجودة
     if (options && Array.isArray(options)) {
       const names = options.map((opt: any) => opt.name?.trim().toLowerCase()).filter(Boolean);
       const hasDup = names.some((val, idx) => names.indexOf(val) !== idx);
       if (hasDup) throw new BadRequest("Duplicate option names are not allowed in the same variation");
 
+      const arNames = options.map((opt: any) => opt.ar_name?.trim().toLowerCase()).filter(Boolean);
+      const hasArDup = arNames.some((val, idx) => arNames.indexOf(val) !== idx);
+      if (hasArDup) throw new BadRequest("Duplicate option Arabic names are not allowed in the same variation");
+    }
+
+    // إنشاء الـ Variation
+    const variation = await VariationModel.create({ name, ar_name });
+
+    // إنشاء الـ Options لو موجودة
+    if (options && Array.isArray(options)) {
       for (const opt of options) {
-        await OptionModel.create({ variationId: variation._id, name: opt.name, status: opt.status ?? true });
+        await OptionModel.create({
+          variationId: variation._id,
+          name: opt.name,
+          ar_name: opt.ar_name,
+          status: opt.status ?? true,
+        });
       }
     }
 
-    SuccessResponse(res, { variation });
+    const createdVariation = await VariationModel.findById(variation._id).populate("options");
+    SuccessResponse(res, { variation: createdVariation });
 };
 
 
@@ -74,6 +88,10 @@ export const updateVariationWithOptions = async (req: Request, res: Response) =>
     const hasDup = names.some((val, idx) => names.indexOf(val) !== idx);
     if (hasDup) throw new BadRequest("Duplicate option names are not allowed in the same variation");
 
+    const arNames = options.map((opt: any) => opt.ar_name?.trim().toLowerCase()).filter(Boolean);
+    const hasArDup = arNames.some((val, idx) => arNames.indexOf(val) !== idx);
+    if (hasArDup) throw new BadRequest("Duplicate option Arabic names are not allowed in the same variation");
+
     // 1. جمع معرّفات الخيارات المرسلة والمطلوب الإبقاء عليها
     const keptOptionIds = options
       .map((opt) => opt._id)
@@ -90,6 +108,7 @@ export const updateVariationWithOptions = async (req: Request, res: Response) =>
         // تحديث Option موجود
         const updateData: any = {};
         if (opt.name !== undefined) updateData.name = opt.name;
+        if (opt.ar_name !== undefined) updateData.ar_name = opt.ar_name;
         if (opt.status !== undefined) updateData.status = opt.status;
         
         await OptionModel.findByIdAndUpdate(opt._id, updateData);
@@ -98,6 +117,7 @@ export const updateVariationWithOptions = async (req: Request, res: Response) =>
         await OptionModel.create({
           variationId: id,
           name: opt.name,
+          ar_name: opt.ar_name,
           status: opt.status !== undefined ? opt.status : true,
         });
       }

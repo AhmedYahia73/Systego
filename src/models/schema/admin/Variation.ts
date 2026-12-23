@@ -12,6 +12,7 @@ export interface IVariation extends Document {
 export interface IOption extends Document {
   variationId: mongoose.Types.ObjectId;
   name: string;
+  ar_name: string;
   status: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -28,6 +29,7 @@ const OptionSchema: Schema<IOption> = new Schema(
   {
     variationId: { type: Schema.Types.ObjectId, ref: "Variation", required: true },
     name: { type: String, required: true },
+    ar_name: { type: String, required: true },
     status: { type: Boolean, default: true },
   },
   { timestamps: true }

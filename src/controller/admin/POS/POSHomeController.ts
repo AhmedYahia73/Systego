@@ -124,17 +124,28 @@ const buildWarehouseProductList = async (
           })
             .populate({
               path: "option_id",
-              select: "name variationId",
+              select: "name ar_name variationId",
               populate: { path: "variationId", select: "name ar_name" },
             })
             .lean()
         : [];
 
       // Per-SKU attribute list, and the set of every option value seen
-      // for each variation name across ALL of this product's SKUs
+      // for each variation across ALL of this product's SKUs
       // (used to build variation_attributes at the product level).
-      const attrsBySku: Record<string, { name: string; value: string }[]> = {};
-      const optionValuesByVariation: Record<string, Set<string>> = {};
+      const attrsBySku: Record<
+        string,
+        { name: string; ar_name: string; value: string; ar_value: string }[]
+      > = {};
+      const optionValuesByVariation: Record<
+        string,
+        {
+          name: string;
+          ar_name: string;
+          options: Set<string>;
+          ar_options: Set<string>;
+        }
+      > = {};
 
       for (const po of priceOptions as any[]) {
         const option = po.option_id;
@@ -142,17 +153,39 @@ const buildWarehouseProductList = async (
         if (!option || !variation) continue;
 
         const skuKey = po.product_price_id.toString();
-        const variationName = variation.ar_name || variation.name;
+        const variationIdKey = variation._id.toString();
+        const variationName = variation.name;
+        const variationArName = variation.ar_name || variation.name;
         const optionValue = option.name;
+        const optionArValue = option.ar_name || option.name;
 
-        (attrsBySku[skuKey] ??= []).push({ name: variationName, value: optionValue });
-        (optionValuesByVariation[variationName] ??= new Set()).add(optionValue);
+        (attrsBySku[skuKey] ??= []).push({
+          name: variationArName,
+          ar_name: variationArName,
+          value: optionValue,
+          ar_value: optionArValue,
+        });
+
+        if (!optionValuesByVariation[variationIdKey]) {
+          optionValuesByVariation[variationIdKey] = {
+            name: variationName,
+            ar_name: variationArName,
+            options: new Set(),
+            ar_options: new Set(),
+          };
+        }
+        optionValuesByVariation[variationIdKey].options.add(optionValue);
+        optionValuesByVariation[variationIdKey].ar_options.add(optionArValue);
       }
 
       const formattedVariations = variations.map((v: any) => {
         const attrs = attrsBySku[v._id.toString()] || [];
         const attributes: Record<string, string> = {};
-        for (const a of attrs) attributes[a.name] = a.value;
+        const ar_attributes: Record<string, string> = {};
+        for (const a of attrs) {
+          attributes[a.name] = a.value;
+          ar_attributes[a.ar_name] = a.ar_value;
+        }
 
         const variantPricing = calculateProductPricing({
           basePrice: v.price ?? 0,
@@ -172,6 +205,7 @@ const buildWarehouseProductList = async (
           // Per-variant quantity, scoped to THIS warehouse only.
           quantity: stockByVariant[v._id.toString()] ?? 0,
           attributes,
+          ar_attributes,
           taxId: variantPricing.taxId,
           discountId: null,
           tax: variantPricing.tax,
@@ -183,10 +217,12 @@ const buildWarehouseProductList = async (
       // variation_attributes: one entry per distinct variation name
       // used by this product, listing every option value that shows
       // up across its SKUs — not just the options on a single SKU.
-      const variation_attributes = Object.entries(optionValuesByVariation).map(
-        ([name, values]) => ({
-          name,
-          options: Array.from(values),
+      const variation_attributes = Object.values(optionValuesByVariation).map(
+        (entry) => ({
+          name: entry.name,
+          ar_name: entry.ar_name,
+          options: Array.from(entry.options),
+          ar_options: Array.from(entry.ar_options),
         })
       );
 
@@ -790,8 +826,8 @@ export const getProductWarehouseStock = async (req: Request, res: Response) => {
       })
         .populate({
           path: "option_id",
-          select: "name variationId",
-          populate: { path: "variationId", select: "name" },
+          select: "name ar_name variationId",
+          populate: { path: "variationId", select: "name ar_name" },
         })
         .lean()
     : [];
@@ -799,7 +835,12 @@ export const getProductWarehouseStock = async (req: Request, res: Response) => {
   // Group option labels by productPriceId: e.g. "priceId123" -> [{Color: Red}]
   const variantLabelsMap = new Map<
     string,
-    { variationName: string; optionName: string }[]
+    {
+      variationName: string;
+      variationName_ar: string;
+      optionName: string;
+      optionName_ar: string;
+    }[]
   >();
 
   for (const po of priceOptions as any[]) {
@@ -809,7 +850,9 @@ export const getProductWarehouseStock = async (req: Request, res: Response) => {
 
     const entry = {
       variationName: opt.variationId.name,
+      variationName_ar: opt.variationId.ar_name || opt.variationId.name,
       optionName: opt.name,
+      optionName_ar: opt.ar_name || opt.name,
     };
 
     if (!variantLabelsMap.has(ppKey)) variantLabelsMap.set(ppKey, []);

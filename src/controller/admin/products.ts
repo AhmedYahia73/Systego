@@ -359,11 +359,11 @@ export const getProduct = async (
           })
             .populate({
               path: "option_id",
-              select: "_id name variationId",
+              select: "_id name ar_name variationId",
             })
             .lean();
 
-          const groupedOptions: Record<string, any[]> = {};
+          const groupedOptions: Record<string, { name: string; ar_name: string; options: any[] }> = {};
 
           for (const po of options) {
             const option = po.option_id as any;
@@ -375,17 +375,16 @@ export const getProduct = async (
 
             if (variation) {
               if (!groupedOptions[variation.name])
-                groupedOptions[variation.name] = [];
-              groupedOptions[variation.name].push(option);
+                groupedOptions[variation.name] = {
+                  name: variation.name,
+                  ar_name: variation.ar_name,
+                  options: [],
+                };
+              groupedOptions[variation.name].options.push(option);
             }
           }
 
-          const variationsArray = Object.keys(groupedOptions).map(
-            (varName) => ({
-              name: varName,
-              options: groupedOptions[varName],
-            }),
-          );
+          const variationsArray = Object.values(groupedOptions);
 
           const variantPricing = calculateProductPricing({
             basePrice: price.price ?? 0,
@@ -493,11 +492,11 @@ export const getOneProduct = async (
       })
         .populate({
           path: "option_id",
-          select: "_id name variationId",
+          select: "_id name ar_name variationId",
         })
         .lean();
 
-      const groupedOptions: Record<string, any[]> = {};
+      const groupedOptions: Record<string, { name: string; ar_name: string; options: any[] }> = {};
 
       for (const po of options) {
         const option = po.option_id as any;
@@ -509,18 +508,20 @@ export const getOneProduct = async (
 
         if (variation) {
           if (!groupedOptions[variation.name])
-            groupedOptions[variation.name] = [];
-          groupedOptions[variation.name].push({
+            groupedOptions[variation.name] = {
+              name: variation.name,
+              ar_name: variation.ar_name,
+              options: [],
+            };
+          groupedOptions[variation.name].options.push({
             _id: option._id,
             name: option.name,
+            ar_name: option.ar_name,
           });
         }
       }
 
-      const variationsArray = Object.keys(groupedOptions).map((varName) => ({
-        name: varName,
-        options: groupedOptions[varName],
-      }));
+      const variationsArray = Object.values(groupedOptions);
 
       const variantPricing = calculateProductPricing({
         basePrice: price.price ?? 0,
@@ -1109,7 +1110,7 @@ export const getProductByCode = async (req: Request, res: Response) => {
       .populate("option_id")
       .lean();
 
-    const groupedOptions: Record<string, any[]> = {};
+    const groupedOptions: Record<string, { name: string; ar_name: string; options: any[] }> = {};
 
     options.forEach((po: any) => {
       const option = po.option_id;
@@ -1121,15 +1122,16 @@ export const getProductByCode = async (req: Request, res: Response) => {
 
       if (variation) {
         if (!groupedOptions[variation.name])
-          groupedOptions[variation.name] = [];
-        groupedOptions[variation.name].push(option);
+          groupedOptions[variation.name] = {
+            name: variation.name,
+            ar_name: variation.ar_name,
+            options: [],
+          };
+        groupedOptions[variation.name].options.push(option);
       }
     });
 
-    const variationsArray = Object.keys(groupedOptions).map((varName) => ({
-      name: varName,
-      options: groupedOptions[varName],
-    }));
+    const variationsArray = Object.values(groupedOptions);
 
     (product as any).price = {
       ...productPrice,

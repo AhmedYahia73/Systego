@@ -16,14 +16,18 @@ export const createVariationSchema = Joi.object({
     "any.unique": "Name already exists",
   }),
   options: Joi.array().items(
-    Joi.alternatives().try(
-      Joi.string().trim().min(1).max(200),     
-      Joi.object({
-        name: Joi.string().trim().min(1).max(200).required(),
-        status: Joi.boolean().optional(),
-      })
-    )
-  )
+    Joi.object({
+      name: Joi.string().trim().min(1).max(200).required().messages({
+        "string.empty": "Option name is required",
+        "any.required": "Option name is required",
+      }),
+      ar_name: Joi.string().trim().min(1).max(200).required().messages({
+        "string.empty": "Option Arabic name is required",
+        "any.required": "Option Arabic name is required",
+      }),
+      status: Joi.boolean().optional(),
+    })
+  ).optional()
 });
 
 export const updateVariationSchema = Joi.object({
@@ -32,7 +36,14 @@ export const updateVariationSchema = Joi.object({
   options: Joi.array().items(
     Joi.object({
       _id: Joi.string().optional(), // لو موجود → update
-      name: Joi.string().trim().min(1).max(200).required(),
+      name: Joi.string().trim().min(1).max(200).required().messages({
+        "string.empty": "Option name is required",
+        "any.required": "Option name is required",
+      }),
+      ar_name: Joi.string().trim().min(1).max(200).required().messages({
+        "string.empty": "Option Arabic name is required",
+        "any.required": "Option Arabic name is required",
+      }),
       status: Joi.boolean().optional()
     })
   ).optional()

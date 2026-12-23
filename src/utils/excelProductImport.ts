@@ -465,7 +465,7 @@ export async function generateProductImportTemplate(): Promise<Buffer> {
         .sort({ name: 1 })
         .lean(),
       VariationModel.find({}, { name: 1, ar_name: 1 }).sort({ name: 1 }).lean(),
-      OptionModel.find({ status: true }, { name: 1, variationId: 1 })
+      OptionModel.find({ status: true }, { name: 1, ar_name: 1, variationId: 1 })
         .sort({ name: 1 })
         .lean(),
     ]);
@@ -1267,14 +1267,14 @@ export async function processProductExcelImport(
             const scopedOptions = (optionsList as any[]).filter(
               (o) => String(o.variationId) === String(varRes.match._id)
             );
-            const optRes = findByNameLike(scopedOptions, optQuery, `Option in ${varRes.match.name}`, (o) => [o.name]);
+            const optRes = findByNameLike(scopedOptions, optQuery, `Option in ${varRes.match.name}`, (o) => [o.name, o.ar_name]);
             if (optRes.error || !optRes.match) {
               errors.push({ sheet: "Variations", row: vRow.rowNumber, field: "options", product: prodLabel, message: optRes.error || `Option "${optQuery}" not found` });
             } else {
               optionIds.push(String(optRes.match._id));
             }
           } else {
-            const optRes = findByNameLike(optionsList as any[], part, "Option", (o) => [o.name]);
+            const optRes = findByNameLike(optionsList as any[], part, "Option", (o) => [o.name, o.ar_name]);
             if (optRes.error || !optRes.match) {
               errors.push({ sheet: "Variations", row: vRow.rowNumber, field: "options", product: prodLabel, message: optRes.error || `Option "${part}" not found` });
             } else {

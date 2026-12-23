@@ -273,7 +273,12 @@ const getVariantInfo = async (variantId: string | null | undefined) => {
     const v = (info.vars || []).find(
       (x: any) => String(x._id) === String(o.variationId),
     );
-    return { variation: v?.name ?? null, value: o.name ?? null };
+    return {
+      variation: v?.name ?? null,
+      ar_variation: v?.ar_name ?? null,
+      value: o.name ?? null,
+      ar_value: o.ar_name ?? null,
+    };
   });
 
   const label =
@@ -284,7 +289,19 @@ const getVariantInfo = async (variantId: string | null | undefined) => {
     info.code ||
     null;
 
-  return { code: info.code ?? null, label, options };
+  const ar_label =
+    options
+      .map((o: any) => {
+        const vName = o.ar_variation || o.variation;
+        const oVal = o.ar_value || o.value;
+        return vName ? `${vName}: ${oVal}` : oVal;
+      })
+      .filter(Boolean)
+      .join(" / ") ||
+    info.code ||
+    null;
+
+  return { code: info.code ?? null, label, ar_label, options };
 };
 
 /* =========================================================
