@@ -12,14 +12,7 @@ const getScopedWarehouseId = (
   const user = req.user as any;
   const assignedWarehouseId = user?.warehouse_id;
 
-  if (user?.role === "superadmin") {
-    if (!allowQuery) {
-      if (!assignedWarehouseId) {
-        throw new BadRequest("Warehouse is not assigned to this user");
-      }
-      return String(assignedWarehouseId);
-    }
-
+  if (allowQuery) {
     const requested =
       paramWarehouseId ||
       req.query.warehouseId ||
@@ -27,7 +20,7 @@ const getScopedWarehouseId = (
       assignedWarehouseId;
 
     if (!requested) {
-      throw new BadRequest("warehouseId is required");
+      throw new BadRequest("warehouse_id is required");
     }
 
     return String(requested);
@@ -35,13 +28,6 @@ const getScopedWarehouseId = (
 
   if (!assignedWarehouseId) {
     throw new BadRequest("Warehouse is not assigned to this user");
-  }
-
-  const requested =
-    paramWarehouseId || req.query.warehouseId || req.query.warehouse_id;
-
-  if (requested && String(requested) !== String(assignedWarehouseId)) {
-    throw new BadRequest("You are not allowed to access another warehouse");
   }
 
   return String(assignedWarehouseId);
