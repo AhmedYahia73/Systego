@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { WarehouseModel } from "../../../models/schema/admin/Warehouse";
+import { Product_WarehouseModel } from "../../../models/schema/admin/Product_Warehouse";
 import { BadRequest } from "../../../Errors/BadRequest";
 import { SuccessResponse } from "../../../utils/response";
 import { buildWarehouseProducts } from "../product_warehouse";
@@ -43,13 +44,24 @@ export const getPOSWarehouseProducts = async (req: Request, res: Response) => {
     true,
     req.params?.warehouseId ? String(req.params.warehouseId) : undefined,
   );
-  const data = await buildWarehouseProducts(warehouseId);
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
 
-  const summary = (data.products as any[]).reduce(
-    (acc, product) => {
-      const quantity = Number(product.stock_quantity ?? product.quantity ?? 0);
+  const [data, allStocks] = await Promise.all([
+    buildWarehouseProducts(warehouseId, { page, limit }),
+    Product_WarehouseModel.find({ warehouseId })
+      .populate("productId", "price")
+      .populate("productPriceId", "price")
+      .select("quantity productId productPriceId")
+      .lean(),
+  ]);
+
+  const summary = (allStocks as any[]).reduce(
+    (acc, stock) => {
+      if (!stock.productId) return acc;
+      const quantity = Number(stock.quantity ?? 0);
       const unitPrice = Number(
-        product.productPriceId?.price ?? product.price ?? 0,
+        stock.productPriceId?.price ?? stock.productId?.price ?? 0,
       );
 
       acc.totalQuantity += quantity;

@@ -77,6 +77,19 @@ export function enforceWarehouseScope(req: Request, res: Response, next: NextFun
   }
 
   // =========================================================
+  // POS warehouse product lookup defaults to the user's assigned
+  // warehouse inside POSWarehouseController, while allowing an
+  // explicit warehouse_id filter for viewing other warehouses.
+  // =========================================================
+  const isPOSWarehouseReadRoute =
+    req.method === "GET" &&
+    /^\/api\/admin\/pos\/warehouse(?:\/|$|\?)/.test(req.originalUrl || "");
+
+  if (isPOSWarehouseReadRoute) {
+    return next();
+  }
+
+  // =========================================================
   // Transfers are cross-warehouse by nature:
   // - A scoped user can only SEND from their own warehouse.
   // - A scoped user can only RECEIVE into their own warehouse.

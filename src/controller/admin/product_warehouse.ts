@@ -208,17 +208,31 @@ export const removeProductFromWarehouse = async (req: Request, res: Response) =>
 // ==================== جلب منتجات مخزن معين (مع دعم الـ Variations) ====================
 // Shared by the admin product-warehouse page and the POS warehouse page so
 // both return exactly the same shape (warehouse, products, totalProducts).
-export const buildWarehouseProducts = async (warehouseId: string) => {
+export const buildWarehouseProducts = async (
+  warehouseId: string,
+  options?: { page?: number; limit?: number },
+) => {
   const warehouse = await WarehouseModel.findById(warehouseId);
   if (!warehouse) throw new NotFound("Warehouse not found");
 
-  const stocks = await Product_WarehouseModel.find({ warehouseId })
+  const filter = { warehouseId };
+  const usePagination = options?.page !== undefined || options?.limit !== undefined;
+  const page = Math.max(1, Number(options?.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(options?.limit) || 20));
+  const skip = (page - 1) * limit;
+
+  const query = Product_WarehouseModel.find(filter)
     .populate({
       path: "productId",
       populate: [{ path: "categoryId" }, { path: "brandId" }],
     })
     .populate("productPriceId", "price code quantity")
-    .lean();
+    .sort({ _id: 1 });
+
+  const [stocks, total] = await Promise.all([
+    usePagination ? query.skip(skip).limit(limit).lean() : query.lean(),
+    usePagination ? Product_WarehouseModel.countDocuments(filter) : Promise.resolve(0),
+  ]);
 
   const products = await Promise.all(
     stocks.map(async (stock: any) => {
@@ -294,7 +308,15 @@ export const buildWarehouseProducts = async (warehouseId: string) => {
   return {
     warehouse,
     products: validProducts,
-    totalProducts: validProducts.length,
+    totalProducts: usePagination ? total : validProducts.length,
+    ...(usePagination && {
+      pagination: {
+        page,
+        limit,
+        total,
+        pages: Math.ceil(total / limit),
+      },
+    }),
   };
 };
 
