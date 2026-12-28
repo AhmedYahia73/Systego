@@ -1469,8 +1469,10 @@ export const createSale = async (req: Request, res: Response) => {
     return item;
   });
 
-  const currentMachineId = openShift.cashier_id;
-  const cashierMachine = await CashierModel.findById(currentMachineId);
+  const currentMachineId = openShift?.cashier_id;
+  const cashierMachine = currentMachineId
+    ? await CashierModel.findById(currentMachineId)
+    : null;
 
   let printerSettings = null;
   if (cashierMachine) {
