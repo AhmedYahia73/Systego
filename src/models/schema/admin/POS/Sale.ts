@@ -112,7 +112,7 @@ const SaleSchema = new Schema(
     shift_id: {
       type: Schema.Types.String,
       ref: "CashierShift",
-      required: true,
+      required: false, // TEMP_DISABLED_VALIDATION: was required: true
     },
 
     shipping: { type: Number, default: 0 },

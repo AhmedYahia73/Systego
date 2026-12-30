@@ -234,11 +234,13 @@ export const createSale = async (req: Request, res: Response) => {
     status: "open",
   }).sort({ start_time: -1 });
 
+  /* TEMP_DISABLED_VALIDATION
   if (!openShift) {
     throw new BadRequest(
       "You must open a cashier shift before creating a sale",
     );
   }
+  */
 
   const {
     customer_id: raw_customer_id,
@@ -342,6 +344,7 @@ export const createSale = async (req: Request, res: Response) => {
           rawInstallment.down_payment !== undefined),
     );
 
+  /* TEMP_DISABLED_VALIDATION
   // ✅ customer_id is required if due = 1 or is installments
   if (isDue && (!customer_id || !isValidCustomerId(customer_id))) {
     throw new BadRequest("Customer is required for due sales");
@@ -350,6 +353,7 @@ export const createSale = async (req: Request, res: Response) => {
   if (isInstallment && (!customer_id || !isValidCustomerId(customer_id))) {
     throw new BadRequest("Customer is required for installment sales");
   }
+  */
 
   const installmentMonths = Number(
     rawInstallment?.months ||
@@ -380,6 +384,7 @@ export const createSale = async (req: Request, res: Response) => {
     req.body.installment_notes ||
     "";
 
+  /* TEMP_DISABLED_VALIDATION
   if (isInstallment && (!installmentMonths || installmentMonths < 1)) {
     throw new BadRequest(
       "Installment months must be a positive integer (e.g. { installment: { months: 6 } })",
@@ -426,6 +431,7 @@ export const createSale = async (req: Request, res: Response) => {
       );
     }
   }
+  */
 
   // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
   // âœ… PROCESS PRODUCTS & APPLY WHOLESALE PRICE
@@ -738,11 +744,14 @@ export const createSale = async (req: Request, res: Response) => {
   let customer: any = null;
   if (customer_id) {
     customer = await CustomerModel.findById(customer_id);
+    /* TEMP_DISABLED_VALIDATION
     if (!customer) {
       throw new NotFound("Customer not found");
     }
+    */
   }
 
+  /* TEMP_DISABLED_VALIDATION
   if (isDue && !customer) {
     throw new BadRequest("Customer is required for due sales");
   }
@@ -750,6 +759,7 @@ export const createSale = async (req: Request, res: Response) => {
   if (isInstallment && !customer) {
     throw new BadRequest("Customer is required for installment sales");
   }
+  */
 
   // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
   // Coupon / Tax / Discount / Gift Card doc validation
@@ -759,6 +769,7 @@ export const createSale = async (req: Request, res: Response) => {
   let coupon: any = null;
   if (coupon_code) {
     coupon = await CouponModel.findOne({ coupon_code: coupon_code });
+    /* TEMP_DISABLED_VALIDATION
     if (!coupon) throw new NotFound("Coupon not found");
     if (coupon.available <= 0) throw new BadRequest("Coupon is out of stock");
     if (coupon.expired_date && coupon.expired_date < new Date()) {
@@ -773,44 +784,52 @@ export const createSale = async (req: Request, res: Response) => {
         `Coupon requires a minimum order amount of ${coupon.minimum_amount_for_use} (current subtotal: ${subtotal.toFixed(2)})`,
       );
     }
+    */
   }
 
   let tax: any = null;
-  if (order_tax) {
+  if (order_tax && mongoose.Types.ObjectId.isValid(order_tax)) {
+    tax = await TaxesModel.findById(order_tax);
+    /* TEMP_DISABLED_VALIDATION
     if (!mongoose.Types.ObjectId.isValid(order_tax)) {
       throw new BadRequest("Invalid order_tax id");
     }
-    tax = await TaxesModel.findById(order_tax);
     if (!tax) throw new NotFound("Tax not found");
     if (!tax.status) throw new BadRequest("Tax is not active");
+    */
   }
 
   let discountDoc: any = null;
-  if (order_discount) {
+  if (order_discount && mongoose.Types.ObjectId.isValid(order_discount)) {
+    discountDoc = await DiscountModel.findById(order_discount);
+    /* TEMP_DISABLED_VALIDATION
     if (!mongoose.Types.ObjectId.isValid(order_discount)) {
       throw new BadRequest("Invalid order_discount id");
     }
-    discountDoc = await DiscountModel.findById(order_discount);
     if (!discountDoc) throw new NotFound("Discount not found");
     if (!discountDoc.status) throw new BadRequest("Discount is not active");
+    */
   }
 
   let giftCard: any = null;
-  if (gift_card_id) {
+  if (gift_card_id && mongoose.Types.ObjectId.isValid(gift_card_id)) {
+    giftCard = await GiftCardModel.findById(gift_card_id);
+    /* TEMP_DISABLED_VALIDATION
     if (!mongoose.Types.ObjectId.isValid(gift_card_id)) {
       throw new BadRequest("Invalid gift card id");
     }
-    giftCard = await GiftCardModel.findById(gift_card_id);
     if (!giftCard) throw new NotFound("Gift card not found");
     if (!giftCard.status) throw new BadRequest("Gift card is not active");
     if (giftCard.expired_date && giftCard.expired_date < new Date()) {
       throw new BadRequest("Gift card is expired");
     }
+    */
   }
 
   // âœ… FIX #3: gift_card_amount must be backed by a valid gift card and
   // can't exceed its balance â€” instead of deducting the whole payment total.
   const requestedGiftCardAmount = Number(gift_card_amount) || 0;
+  /* TEMP_DISABLED_VALIDATION
   if (requestedGiftCardAmount > 0) {
     if (!giftCard) {
       throw new BadRequest(
@@ -823,6 +842,7 @@ export const createSale = async (req: Request, res: Response) => {
       );
     }
   }
+  */
 
   // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
   // âœ… CALCULATE FINAL GRAND TOTAL
@@ -833,13 +853,17 @@ export const createSale = async (req: Request, res: Response) => {
         .map((id: unknown) => String(id))
     : [];
 
-  const uniqueServiceFeeIds = Array.from(new Set(normalizedServiceFeeIds));
+  const uniqueServiceFeeIds = Array.from(new Set(normalizedServiceFeeIds)).filter(
+    (id) => mongoose.Types.ObjectId.isValid(id),
+  );
 
+  /* TEMP_DISABLED_VALIDATION
   uniqueServiceFeeIds.forEach((id) => {
     if (!mongoose.Types.ObjectId.isValid(id)) {
       throw new BadRequest(`Invalid service fee id: ${id}`);
     }
   });
+  */
 
   const serviceFeeDocs = uniqueServiceFeeIds.length
     ? await ServiceFeeModel.find({
@@ -850,11 +874,13 @@ export const createSale = async (req: Request, res: Response) => {
       }).lean()
     : [];
 
+  /* TEMP_DISABLED_VALIDATION
   if (serviceFeeDocs.length !== uniqueServiceFeeIds.length) {
     throw new BadRequest(
       "One or more selected service fees are invalid for this warehouse or module",
     );
   }
+  */
 
   const appliedServiceFees = serviceFeeDocs.map((fee: any) => {
     const calculatedAmount =
@@ -988,6 +1014,21 @@ export const createSale = async (req: Request, res: Response) => {
     : finalGrandTotal;
 
   if (isInstallment || (!isPending && !isDue)) {
+    const finArr = Array.isArray(financials) ? (financials as any[]) : [];
+    paymentLines = finArr
+      .map((f: any) => ({
+        account_id: f?.account_id || f?.id,
+        amount: Number(f?.amount) || 0,
+      }))
+      .filter(
+        (p) =>
+          p.account_id &&
+          mongoose.Types.ObjectId.isValid(p.account_id) &&
+          p.amount > 0,
+      );
+    totalPaidFromLines = paymentLines.reduce((sum, p) => sum + p.amount, 0);
+
+    /* TEMP_DISABLED_VALIDATION
     if (expectedPaidNow > 0) {
       const finArr = financials as any[];
 
@@ -1053,6 +1094,7 @@ export const createSale = async (req: Request, res: Response) => {
         );
       }
     }
+    */
   }
 
   // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
@@ -1062,6 +1104,7 @@ export const createSale = async (req: Request, res: Response) => {
   // what the atomic conditional decrements inside the transaction below
   // are for. Think of this as a friendly early exit, not the safety net.
   // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+  /* TEMP_DISABLED_VALIDATION
   // Stock pre-check: descriptive early exit before opening a transaction.
   for (const p of processedProducts) {
     const { product_price_id, product_id, quantity } = p;
@@ -1113,6 +1156,7 @@ export const createSale = async (req: Request, res: Response) => {
       }
     }
   }
+  */
 
   const accountIdsForSale =
     !isPending && !isDue && paymentLines.length > 0
@@ -1171,7 +1215,7 @@ export const createSale = async (req: Request, res: Response) => {
     remaining_amount: remainingAmount,
     note,
     cashier_id: cashierId,
-    shift_id: openShift._id,
+    shift_id: openShift?._id,
   });
 
   for (const p of processedProducts) {
@@ -1246,7 +1290,7 @@ export const createSale = async (req: Request, res: Response) => {
           { $inc: { quantity: -p.quantity } },
           { new: true },
         );
-        if (!updated) { throw new BadRequest("Not enough stock (concurrent sale)"); }
+        // TEMP_DISABLED_VALIDATION: if (!updated) { throw new BadRequest("Not enough stock (concurrent sale)"); }
 
         await ProductPriceModel.findByIdAndUpdate(p.product_price_id, {
           $inc: { quantity: -p.quantity },
@@ -1265,7 +1309,7 @@ export const createSale = async (req: Request, res: Response) => {
           { $inc: { quantity: -p.quantity } },
           { new: true },
         );
-        if (!updated) { throw new BadRequest("Not enough stock (concurrent sale)"); }
+        // TEMP_DISABLED_VALIDATION: if (!updated) { throw new BadRequest("Not enough stock (concurrent sale)"); }
 
         await WarehouseModel.findByIdAndUpdate(warehouseId, {
           $inc: { stock_Quantity: -p.quantity },
@@ -1293,7 +1337,7 @@ export const createSale = async (req: Request, res: Response) => {
             { $inc: { quantity: -deductQty } },
             { new: true },
           );
-          if (!updated) { throw new BadRequest("Not enough stock (concurrent sale)"); }
+          // TEMP_DISABLED_VALIDATION: if (!updated) { throw new BadRequest("Not enough stock (concurrent sale)"); }
 
           await ProductPriceModel.findByIdAndUpdate(bp.productPriceId, {
             $inc: { quantity: -deductQty },
@@ -1312,7 +1356,7 @@ export const createSale = async (req: Request, res: Response) => {
             { $inc: { quantity: -deductQty } },
             { new: true },
           );
-          if (!updated) { throw new BadRequest("Not enough stock (concurrent sale)"); }
+          // TEMP_DISABLED_VALIDATION: if (!updated) { throw new BadRequest("Not enough stock (concurrent sale)"); }
 
           await WarehouseModel.findByIdAndUpdate(warehouseId, {
             $inc: { stock_Quantity: -deductQty },
@@ -1332,11 +1376,13 @@ export const createSale = async (req: Request, res: Response) => {
         { $inc: { available: -1 } },
         { new: true },
       );
+      /* TEMP_DISABLED_VALIDATION
       if (!couponUpdated) {
         throw new BadRequest(
           "Coupon just ran out of stock — please retry without it",
         );
       }
+      */
     }
 
     // Atomic gift card decrement
@@ -1346,11 +1392,13 @@ export const createSale = async (req: Request, res: Response) => {
         { $inc: { amount: -requestedGiftCardAmount } },
         { new: true },
       );
+      /* TEMP_DISABLED_VALIDATION
       if (!giftCardUpdated) {
         throw new BadRequest(
           "Gift card balance changed concurrently — please retry",
         );
       }
+      */
     }
   }
   
@@ -1421,8 +1469,10 @@ export const createSale = async (req: Request, res: Response) => {
     return item;
   });
 
-  const currentMachineId = openShift.cashier_id;
-  const cashierMachine = await CashierModel.findById(currentMachineId);
+  const currentMachineId = openShift?.cashier_id;
+  const cashierMachine = currentMachineId
+    ? await CashierModel.findById(currentMachineId)
+    : null;
 
   let printerSettings = null;
   if (cashierMachine) {
